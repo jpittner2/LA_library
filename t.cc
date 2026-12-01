@@ -4812,6 +4812,63 @@ block_davidson(h,r,ceivecs,NULL,m,0,1e-8,1,1000,300,NULL,(const double *)NULL,'n
 cout <<"Complex hermitean: eigenvalue errors "<<r-rr.subvector(0,m-1);
 }
 
+if(0) //block_davidson for non-symmetric and non-hermitean matrices compared with dense diagonalization
+{
+int n,m,blocksize;
+cin>>n >>m >>blocksize;
+NRMat<double> a(n,n);
+a.randomize(0.03);
+for(int i=0; i<n; ++i) a(i,i)= 0.5*i;
+a(0,0)= -1; a(1,1)= -1; a(0,1)= 0.5; a(1,0)= -0.5; //the lowest eigenvalues are a complex pair
+a(6,6)= 2.75; a(7,7)= 2.75; a(6,7)= 0.2; a(7,6)= -0.2; //another pair
+NRVec<double> wr(n),wi(n);
+{
+NRMat<double> tmp(a);
+gdiagonalize(tmp,wr,wi,(NRMat<double> *)NULL,(NRMat<double> *)NULL,1,0,1);
+cout <<"Exact eigenvalues (re,im)\n";
+for(int i=0; i<m+4; ++i) cout <<wr[i]<<" "<<wi[i]<<endl;
+}
+NRVec<double> *eivecs = new NRVec<double>[m];
+NRVec<double> r(m);
+block_davidson(a,r,eivecs,NULL,m,0,1e-8,1,1000,300,NULL,(const double *)NULL,'n',blocksize);
+cout <<"Real eivals, the complex pairs are converged but not returned "<<r;
+for(int i=0; i<m; ++i)
+	{
+	NRVec<double> x(n);
+	a.gemv(0.,x,'n',1.,eivecs[i]);
+	x.axpy(-r[i],eivecs[i]);
+	cout <<"root "<<i<<" residual norm "<<x.norm()<<endl;
+	}
+NRVec<complex<double> > rc(m);
+for(int t=0; t<3; ++t) //right and left eigenvectors in memory, right ones with restarts and scratch files
+	{
+	const char trans= t==1?'t':'n';
+	block_davidson(a,rc,eivecs,NULL,m,0,1e-8,t<2,3000,t<2?300:3*m,NULL,(const double *)NULL,trans,blocksize);
+	cout <<"Complex eivals, trans "<<trans<<(t<2?" ":" restarts, out of core ")<<rc;
+	for(int i=0; i<m; ++i)
+		{
+		NRVec<double> x(n);
+		a.gemv(0.,x,trans,1.,eivecs[i]);
+		x.axpy(-rc[i].real(),eivecs[i]);
+		if(rc[i].imag()>0 && i+1<m) x.axpy(rc[i].imag(),eivecs[i+1]); //A u - a u + b v
+		if(rc[i].imag()<0) x.axpy(rc[i].imag(),eivecs[i-1]); //A v - a v - b u
+		cout <<"root "<<i<<" residual norm "<<x.norm()<<endl; //not small for u of a pair cut by m
+		}
+	}
+NRMat<complex<double> > c(n,n);
+c.randomize(0.03);
+for(int i=0; i<n; ++i) c(i,i)= complex<double>(0.5*i,0.3*sin(1.*i));
+NRVec<complex<double> > *ceivecs = new NRVec<complex<double> >[m];
+block_davidson(c,rc,ceivecs,NULL,m,0,1e-8,1,1000,300,NULL,(const double *)NULL,'n',blocksize);
+cout <<"Complex non-hermitean matrix "<<rc;
+for(int i=0; i<m; ++i)
+	{
+	NRVec<complex<double> > x= c*ceivecs[i];
+	x.axpy(-rc[i],ceivecs[i]);
+	cout <<"root "<<i<<" residual norm "<<x.norm()<<endl;
+	}
+}
+
 if(0)
 {
 NRMat<double> a;

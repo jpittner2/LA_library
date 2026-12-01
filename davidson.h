@@ -187,6 +187,7 @@ if(target||cplx) //resort eigenpairs by distance from the target or complex ones
 	key.sort(0,p);
 	
 	NRVec<typename LA_traits<T>::normtype> rp(maxkrylov),rip(maxkrylov);
+	rip=0; //elements beyond the present dimension are used later for a symmetric matrix, where ri is not recomputed
 	NRMat<T> smallVp(maxkrylov,maxkrylov);
 	int k=0;
 	for(int i=0; i<nkey; ++i)
@@ -452,7 +453,13 @@ s=snew;
 }
 
 
-//Block Davidson diagonalization of a real symmetric or complex hermitean matrix
+//Block Davidson diagonalization of a real symmetric or complex hermitean matrix, or of a non-symmetric (non-hermitean) one
+//(right eigenvectors, left ones by trans). The type E of eivals selects what is returned for a non-symmetric matrix:
+//complex E with real T = all eigenvalues ordered by the real part, a complex pair a+-ib as two roots with the eigenvector u+-iv
+//in two real vectors u,v (|u|^2+|v|^2=1, each of the two residuals A u - a u + b v and A v - a v - b u is tested);
+//real E = only the real eigenvalues of a real matrix are returned; the complex pairs which lie before the last returned real one
+//are converged as well (otherwise real eigenvalues could be missed), they are only not returned;
+//complex E and T = general complex matrix
 //the arguments are those of davidson() with these differences:
 //blocksize: maximum number of vectors added to the subspace in one iteration (default 0 = nroots)
 //eps: threshold for the NORM OF THE RESIDUAL A x - lambda x of each root (not for the last expansion coefficient as in davidson)
@@ -464,7 +471,6 @@ s=snew;
 //target: the roots are chosen and ordered by |(A-target) x| instead of |lambda-target| (see the comment in the code)
 //the matrix class needs what davidson needs; if it has also the block gemv (see block_gemv above), it is used automatically
 //with incore=false still 2*max(nroots,blocksize)+2 vectors are kept in memory
-//@@@non-hermitean matrices
 template <typename T, typename Matrix, typename E, typename G=void (*)(NRVec<T> &)>
 void block_davidson(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, const char *eivecsfile,
 		int nroots=1,  const bool verbose=0, const double eps=LA_precision<typename LA_traits<T>::normtype>::eigensolver_eps(),
@@ -473,7 +479,10 @@ void block_davidson(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, co
 {
 typedef typename LA_traits<T>::normtype normtype;
 if(trans!='n' && trans!='N' && trans!='t' && trans!='T' && trans!='c' && trans!='C') laerror("illegal trans in block_davidson");
-if(!bigmat.issymmetric()) laerror("block_davidson is not implemented for non-hermitean matrices yet");
+const bool sym=bigmat.issymmetric();
+const bool cplx = LA_traits<E>::is_complex() && !sym; //complex eigenvalues are possible and wanted
+const bool pairs = !sym && !LA_traits<T>::is_complex(); //complex eigenvector of a real matrix as two real vectors
+if(!sym && LA_traits<T>::is_complex() && !cplx) laerror("complex eivals needed for a non-hermitean complex matrix in block_davidson");
 const int n=bigmat.nrows();
 if ( n!= (int)bigmat.ncols()) laerror("non-square matrix in block_davidson");
 if(eivals.size()<nroots) laerror("too small eivals dimension in block_davidson");
@@ -489,9 +498,10 @@ NRVec<NRVec<T> > x(nstart),y(nstart); //new vectors and their products
 NRVec<T> vec1,vec2(n);
 NRMat<T> smallH(maxk,maxk),smallV,smallM;
 if(target) {smallM.resize(maxk,maxk); smallM=0;} //(Av_i,Av_j), for the residual norms of all Ritz vectors
-NRVec<normtype> r(maxk),nrm(nstart);
+NRVec<normtype> r(maxk),ri(maxk),nrm(nstart);
+ri=0;
 NRVec<int> root(nstart); //root to which x[i] belongs
-NRVec<int> stamp(nroots); //generation of the subspace in which the root was found converged, -1 if not converged
+NRVec<int> stamp(maxk); //generation of the subspace in which the root was found converged, -1 if not converged
 stamp= -1;
 smallH=0;
 
@@ -532,7 +542,7 @@ for(int m=0; m<nstart; )
 		x[m].axpy(-ab,x[l]);
 		}
 	const normtype t=x[m].norm();
-	if(t<=t0*1000*std::numeric_limits<normtype>::epsilon()) continue; //linearly dependent on the previous ones
+	if(t<=t0*10*std::numeric_limits<normtype>::epsilon()) continue; //linearly dependent on the previous ones
 	x[m] *= 1/t;
 	++m;
 	}
@@ -541,6 +551,8 @@ for(int m=0; m<nstart; )
 int k=0; //dimension of the subspace
 int nc=nstart; //number of new vectors in x
 int gen=0; //generation of the subspace, incremented when it is extended
+int nr=nroots; //number of roots which have to converge
+bool plain=false; //the residuals themselves are the new vectors
 int it;
 for(it=0; it<=maxit; ++it)
 {
@@ -567,7 +579,7 @@ for(int pass=0; pass<3; ++pass)
 			x[i].axpy(-ab,x[l]);
 			}
 		normtype t=x[i].norm();
-		if(t<=nrm[i]*1000*std::numeric_limits<normtype>::epsilon()) continue;
+		if(t<=nrm[i]*10*std::numeric_limits<normtype>::epsilon()) continue;
 		if(t<0.7*nrm[i]) again=true;
 		x[i] *= 1/t;
 		if(i>nnew) x[nnew].swap(x[i]);
@@ -578,10 +590,13 @@ for(int pass=0; pass<3; ++pass)
 	}
 if(nc==0)
 	{
+	//the preconditioned corrections lie in the subspace: take the residuals themselves, which are orthogonal to it
+	if(!plain) {plain=true; goto residuals;}
 	std::cout<<"Block Davidson: warning: all correction vectors vanished in the orthogonalization\n";
 	std::cout.flush();
 	goto converged;
 	}
+plain=false;
 
 //products with the matrix
 {
@@ -596,26 +611,30 @@ for(int j=0; j<k; ++j)
 	for(int i=0; i<nc; ++i)
 		{
 		smallH(j,k+i) = vj*y[i];
-		smallH(k+i,j) = LA_traits<T>::conjugate(smallH(j,k+i));
+		if(sym) smallH(k+i,j) = LA_traits<T>::conjugate(smallH(j,k+i));
 		}
 	}
-for(int i=0; i<nc; ++i) for(int l=0; l<=i; ++l)
+for(int i=0; i<nc; ++i) for(int l=0; l<(sym?i+1:nc); ++l)
 	{
 	smallH(k+l,k+i) = x[l]*y[i];
-	smallH(k+i,k+l) = LA_traits<T>::conjugate(smallH(k+l,k+i));
+	if(sym) smallH(k+i,k+l) = LA_traits<T>::conjugate(smallH(k+l,k+i));
 	}
-if(target)
+if(!sym||target) //the stored products are needed for the lower part of a non-hermitean matrix and for the matrix of A^2
 	{
 	for(int j=0; j<k; ++j)
 		{
 		const NRVec<T> &avj=av.get(j,vec2);
 		for(int i=0; i<nc; ++i)
 			{
-			smallM(j,k+i) = avj*y[i];
-			smallM(k+i,j) = LA_traits<T>::conjugate(smallM(j,k+i));
+			if(!sym) smallH(k+i,j) = x[i]*avj;
+			if(target)
+				{
+				smallM(j,k+i) = avj*y[i];
+				smallM(k+i,j) = LA_traits<T>::conjugate(smallM(j,k+i));
+				}
 			}
 		}
-	for(int i=0; i<nc; ++i) for(int l=0; l<=i; ++l)
+	if(target) for(int i=0; i<nc; ++i) for(int l=0; l<=i; ++l)
 		{
 		smallM(k+l,k+i) = y[l]*y[i];
 		smallM(k+i,k+l) = LA_traits<T>::conjugate(smallM(k+l,k+i));
@@ -630,42 +649,79 @@ k+=nc;
 ++gen;
 
 smallV=smallH;
-diagonalize(smallV,r,1,1,k); //ascending order
-if(target)
+if(sym) diagonalize(smallV,r,1,1,k); //ascending order
+else
 	{
-	//resort the eigenpairs by |(A-target) x|^2 = (lambda-target)^2 + |A x - lambda x|^2 rather than by |lambda-target|:
-	//Ritz values inside the spectrum can be spurious (far from any eigenvalue, with a large residual) and would be chosen instead of eigenvalues;
-	//the residual norms of all Ritz vectors come cheaply from the subspace matrix of A^2, accurately enough for this purpose
-	const NRMat<T> c=smallV.submatrix(0,k-1,0,k-1);
-	const NRMat<T> mc=smallM.submatrix(0,k-1,0,k-1)*c;
+	NRMat<T> scratch=smallV;
+	gdiagonalize(scratch,r,ri,(NRMat<T> *)NULL,&smallV,1,k); //unsorted, normalized eigenvectors in columns, a complex pair of a real matrix in two columns
+	}
+if(target||!sym)
+	{
+	//Ordering of the eigenpairs. Non-hermitean matrix: by the real part, the two columns of a complex pair of a real matrix stay together.
+	//With a target: by |(A-target) x|^2 = (lambda-target)^2 + |A x - lambda x|^2 (the equality holds for a hermitean matrix)
+	//rather than by |lambda-target|: Ritz values inside the spectrum can be spurious (far from any eigenvalue, with a large residual)
+	//and would be chosen instead of eigenvalues; |A x|^2 of all Ritz vectors comes cheaply from the subspace matrix of A^2, accurately enough for this purpose
+	NRMat<T> mc;
+	if(target) mc=smallM.submatrix(0,k-1,0,k-1)*smallV.submatrix(0,k-1,0,k-1);
+	const NRMat<T> &c=smallV;
 	NRVec<normtype> key(k);
+	NRVec<int> first(k);
+	int nkey=0;
 	for(int i=0; i<k; ++i)
 		{
-		T t=0;
-		for(int j=0; j<k; ++j) t+= LA_traits<T>::conjugate(c(j,i))*mc(j,i);
-		key[i] = LA_traits<T>::realpart(t) - 2* *target*r[i] + *target * *target;
+		const bool pair= pairs && ri[i]!=0; //complex pair in the columns i,i+1
+		first[nkey]=i;
+		if(target)
+			{
+			T t=0;
+			for(int l=i; l<=i+(pair?1:0); ++l) for(int j=0; j<k; ++j) t+= LA_traits<T>::conjugate(c(j,l))*mc(j,l);
+			key[nkey] = LA_traits<T>::realpart(t) - 2* *target*r[i] + *target * *target;
+			}
+		else key[nkey]=r[i];
+		++nkey;
+		if(pair) ++i;
 		}
-	NRPerm<int> p(k);
+	key.resize(nkey,true);
+	NRPerm<int> p(nkey);
 	key.sort(0,p);
 
-	NRVec<normtype> rp(maxk);
+	NRVec<normtype> rp(maxk),rip(maxk);
+	rip=0; //elements beyond the present dimension are used later for a symmetric matrix, where ri is not recomputed
 	NRMat<T> smallVp(maxk,maxk);
-	for(int i=0; i<k; ++i)
+	int m=0;
+	for(int i=0; i<nkey; ++i)
 		{
-		rp[i]= r[p[i+1]-1];
-		for(int j=0; j<k; ++j) smallVp(j,i) = smallV(j,p[i+1]-1);
+		int l=first[p[i+1]-1];
+		for(int np= (pairs && ri[l]!=0)?2:1; np>0; --np,++l,++m)
+			{
+			rp[m]= r[l];
+			rip[m]= ri[l];
+			for(int j=0; j<k; ++j) smallVp(j,m) = c(j,l);
+			}
 		}
 	r = rp;
+	ri = rip;
 	smallV = smallVp;
+	}
+nr=nroots;
+if(pairs)
+	{
+	if(cplx) {if(nroots<k && ri[nroots-1]>0) ++nr;} //one more if nroots cuts a complex pair
+	else //real eivals: all roots up to the nroots-th real one
+		{
+		int nreal=0;
+		for(nr=0; nr<k && nreal<nroots; ++nr) if(ri[nr]==0) ++nreal;
+		}
 	}
 
 //residual vectors A x - lambda x of up to blocksize roots: of the lowest ones which are not converged, and when there are none,
 //of those which converged in a smaller subspace and have to be verified in the present one
+residuals:
 for(;;)
 	{
 	nc=0;
-	for(int i=0; i<nroots && nc<blocksize; ++i) if(stamp[i]<0) root[nc++]=i;
-	if(nc==0) for(int i=0; i<nroots && nc<blocksize; ++i) if(stamp[i]!=gen) root[nc++]=i;
+	for(int i=0; i<nr && nc<blocksize; ++i) if(stamp[i]<0) root[nc++]=i;
+	if(nc==0) for(int i=0; i<nr && nc<blocksize; ++i) if(stamp[i]!=gen) root[nc++]=i;
 	if(nc==0) goto converged;
 	for(int a=0; a<nc; ++a)
 		{
@@ -676,7 +732,14 @@ for(;;)
 		{
 		{
 		const NRVec<T> &vj=v.get(j,vec2);
-		for(int a=0; a<nc; ++a) x[a].axpy(-r[root[a]]*smallV(j,root[a]),vj);
+		for(int a=0; a<nc; ++a)
+			{
+			const int i=root[a];
+			T eival=r[i];
+			LA_traits<T>::setimagpart(eival,ri[i]); //does nothing for real T
+			x[a].axpy(-eival*smallV(j,i),vj);
+			if(pairs && ri[i]!=0) x[a].axpy(ri[i]*smallV(j,ri[i]>0?i+1:i-1),vj); //A u - a u + b v or A v - a v - b u
+			}
 		}
 		const NRVec<T> &avj=av.get(j,vec2);
 		for(int a=0; a<nc; ++a) x[a].axpy(smallV(j,root[a]),avj);
@@ -685,7 +748,12 @@ for(;;)
 	for(int a=0; a<nc; ++a)
 		{
 		const normtype t=x[a].norm();
-		if(verbose) std::cout <<"Block Davidson: iter="<<it <<" dim="<<k<<" root="<<root[a]<<" eigenvalue="<<r[root[a]]<<" residual="<<t<<"\n";
+		if(verbose)
+			{
+			std::cout <<"Block Davidson: iter="<<it <<" dim="<<k<<" root="<<root[a]<<" eigenvalue="<<r[root[a]];
+			if(!sym) std::cout <<" imag="<<ri[root[a]];
+			std::cout <<" residual="<<t<<"\n";
+			}
 		if(t<eps) stamp[root[a]]=gen;
 		else
 			{
@@ -699,20 +767,47 @@ for(;;)
 	if(nc) break;
 	}
 
-if(k+nc>maxk && k>nkeep && k<n) //restart from the Ritz vectors of the lowest roots (the residuals stay valid)
+int kk=std::max(nkeep,nr); //dimension of the subspace after a restart
+if(pairs && kk<k && ri[kk-1]>0) ++kk; //do not cut a complex pair
+if(k+nc>maxk && k>kk && k<n) //restart from the Ritz vectors of the lowest roots (the residuals stay valid)
 	{
-	v.transform(smallV,k,nkeep,vec1,vec2);
-	av.transform(smallV,k,nkeep,vec1,vec2);
+	NRMat<T> q=smallV.submatrix(0,k-1,0,kk-1);
+	int nq=kk;
+	if(!sym) //the Ritz vectors are not orthogonal: orthonormal basis of their space by Gram-Schmidt in the subspace
+		{
+		nq=0;
+		for(int i=0; i<kk; ++i)
+			{
+			for(int pass=0; pass<2; ++pass) for(int l=0; l<nq; ++l)
+				{
+				T ab=0;
+				for(int j=0; j<k; ++j) ab+= LA_traits<T>::conjugate(q(j,l))*q(j,i);
+				for(int j=0; j<k; ++j) q(j,i) -= ab*q(j,l);
+				}
+			normtype t=0;
+			for(int j=0; j<k; ++j) t+= LA_traits<T>::sqrabs(q(j,i));
+			t=std::sqrt(t);
+			if(t<=1000*std::numeric_limits<normtype>::epsilon()) continue; //linearly dependent
+			for(int j=0; j<k; ++j) q(j,nq)=q(j,i)/t;
+			++nq;
+			}
+		if(nq<kk) q=q.submatrix(0,k-1,0,nq-1);
+		}
+	const NRMat<T> qh=q.transpose(true);
+	const NRMat<T> hnew=qh*(smallH.submatrix(0,k-1,0,k-1)*q);
+	const NRMat<T> cnew=qh*smallV.submatrix(0,k-1,0,k-1); //the Ritz vectors in the new basis
+	v.transform(q,k,nq,vec1,vec2);
+	av.transform(q,k,nq,vec1,vec2);
 	smallH=0;
-	for(int i=0; i<nkeep; ++i) smallH(i,i)=r[i];
+	smallH.storesubmatrix(0,0,hnew);
 	if(target)
 		{
-		const NRMat<T> c=smallV.submatrix(0,k-1,0,nkeep-1);
-		const NRMat<T> m=c.transpose(true)*(smallM.submatrix(0,k-1,0,k-1)*c);
+		const NRMat<T> mnew=qh*(smallM.submatrix(0,k-1,0,k-1)*q);
 		smallM=0;
-		smallM.storesubmatrix(0,0,m);
+		smallM.storesubmatrix(0,0,mnew);
 		}
-	k=nkeep;
+	smallV=cnew;
+	k=nq;
 	if(verbose) {std::cout <<"Block Davidson: restart with dim="<<k<<"\n"; std::cout.flush();}
 	}
 if(k+nc>maxk) nc=maxk-k;
@@ -725,6 +820,7 @@ if(nc==0)
 	}
 
 //correction vectors by the diagonal preconditioner
+if(!plain)
 {
 const T *diagonal = bigmat.diagonalof(vec2,false,true);
 for(int a=0; a<nc; ++a)
@@ -748,18 +844,32 @@ if(verbose) {std::cout << "Block Davidson converged in "<<it<<" iterations.\n"; 
 AuxStorage<typename LA_traits<T>::elementtype> *ev=NULL;
 if(eivecsfile) ev = new AuxStorage<typename LA_traits<T>::elementtype>(eivecsfile);
 vec1.resize(n);
-for(int i=0; i<nroots; ++i)
+{
+int m=0;
+for(int i=0; i<k && m<nroots; ++i)
 	{
-	eivals[i]=r[i];
+	if(pairs && !cplx && ri[i]!=0) continue; //complex pairs are not returned in a real eivals
+	eivals[m]=r[i];
+	LA_traits<E>::setimagpart(eivals[m],ri[i]); //does nothing for real E
 	if(eivecs || eivecsfile)
 		{
 		vec1.clear();
 		for(int j=0; j<k; ++j) vec1.axpy(smallV(j,i),v.get(j,vec2));
-		vec1.normalize();
-		if(eivecs) eivecs[i]|=vec1;
-		if(eivecsfile) ev->put(vec1,i);
+		if(pairs && ri[i]!=0) //both real vectors of a complex eigenvector get the same factor
+			{
+			const int p= ri[i]>0?i:i-1;
+			normtype t=0;
+			for(int j=0; j<k; ++j) t+= LA_traits<T>::sqrabs(smallV(j,p))+LA_traits<T>::sqrabs(smallV(j,p+1));
+			vec1 *= 1/std::sqrt(t);
+			}
+		else vec1.normalize();
+		if(eivecs) eivecs[m]|=vec1;
+		if(eivecsfile) ev->put(vec1,m);
 		}
+	++m;
 	}
+if(m<nroots) {if(eivecsfile) delete ev; laerror("fewer real eigenvalues than nroots found in block_davidson");}
+}
 if(eivecsfile) delete ev;
 } //block_davidson
 

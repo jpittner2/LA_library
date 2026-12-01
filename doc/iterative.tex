@@ -8,7 +8,7 @@ This chapter describes the header-only iterative algorithms of \LA{}:
 \begin{itemize}
 \item \code{davidson()} (\header{davidson.h}): a few lowest (or closest to a target) eigenpairs of a large real symmetric or
 complex hermitian matrix, or right (optionally left) eigenpairs of a real non-symmetric or complex non-hermitian matrix;
-\item \code{block_davidson()} (\header{davidson.h}): the block variant for symmetric and hermitian matrices, adding several
+\item \code{block_davidson()} (\header{davidson.h}): the block variant for the same kinds of matrices, adding several
 vectors to the subspace per iteration, with a restart for several roots and a residual criterion;
 \item \code{lanczos()} (\header{lanczos.h}): a few lowest (or closest to a target) eigenpairs of a large hermitian matrix;
 \item \code{conjgrad()} (\header{conjgrad.h}) and \code{gmres()} (\header{gmres.h}): solution of large linear systems $Ax=b$,
@@ -63,7 +63,7 @@ the caller with the right size. With $\beta=0$ the previous contents of \code{r}
  & \code{issymmetric} & \code{diagonalof} & \code{gemv} \\
 \midrule
 \code{davidson} & yes & \code{divide=false} & \code{trans} (default \code{'n'}), $\beta=0$ \\
-\code{block_davidson} & yes (must be true) & \code{divide=false} & \code{trans}, $\beta=0$; optionally the block \code{gemv} (sec.~\ref{sec:iterative:blockdavidson}) \\
+\code{block_davidson} & yes & \code{divide=false} & \code{trans}, $\beta=0$; optionally the block \code{gemv} (sec.~\ref{sec:iterative:blockdavidson}) \\
 \code{lanczos} & yes (must be true) & \code{divide=false}, only without \code{initguess} & \code{trans} (default \code{'n'}), $\beta=0$ and $\beta=1$ \\
 \code{conjgrad} & -- & \code{divide=true}, if \code{precondition} & \code{'n'}; \code{'t'} (\code{'c'} for complex \code{T}) if \code{doguess} or non-square \\
 \code{gmres} & -- & \code{divide=true}, if \code{precondition} & \code{'n'}; \code{'t'} (\code{'c'} for complex \code{T}) if \code{doguess} or non-square \\
@@ -203,9 +203,10 @@ implicitly given one, built column by column by \code{gemv} on unit vectors (for
 \lafunc{template <typename T, typename Matrix, typename E, typename G=void (*)(NRVec<T> &)> void block_davidson(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, const char *eivecsfile, int nroots=1, const bool verbose=0, const double eps=LA_precision<normtype>::eigensolver_eps(), const bool incore=1, int maxit=100, const int maxkrylov = 500, G initguess=NULL, const typename LA_traits<T>::normtype *target=NULL, const char trans='n', int blocksize=0)}{
 Block Davidson method (the method of Davidson \cite{iterative:davidson1975} with the simultaneous expansion of Liu
 \cite{iterative:liu1978}) for the \code{nroots} lowest (or closest to \code{*target}) eigenvalues of a real symmetric or
-complex hermitian matrix: up to \code{blocksize} correction vectors are added to the subspace in each iteration. The argument
-list is that of \code{davidson} with \code{blocksize} appended, so that a call can be switched by changing the name; the
-differences are described below. At present \code{bigmat.issymmetric()} must be \code{true} (\code{laerror} otherwise).}
+complex hermitian matrix, or of a non-symmetric or non-hermitian one (right eigenvectors; left ones by \code{trans}): up to
+\code{blocksize} correction vectors are added to the subspace in each iteration. The argument list is that of
+\code{davidson} with \code{blocksize} appended, so that a call can be switched by changing the name; the differences are
+described below.}
 \end{lareference}
 
 \paragraph{Differences from \code{davidson}.}
@@ -241,16 +242,40 @@ matrix $H_{jk}=v_j^\dagger Av_k$, whose standard eigenproblem is solved by \code
 and from those with $|\rho|\geq$ \code{eps} the correction vectors $\delta_i=\rho_i/\mathrm{d}_i$, $\mathrm{d}_i=A_{ii}-\lambda$
 with $|\mathrm{d}_i|$ limited from below by 0.1 as in \code{davidson}. The corrections are orthonormalized by Gram-Schmidt to
 the subspace and to each other (repeated, at most three times, while the norm of a vector drops below 0.7 of its value before
-the pass); a vector whose norm drops by a factor of $1000\,\epsilon$ is linearly dependent and is left out. The accepted
+the pass); a vector whose norm drops by a factor of $10\,\epsilon$ is linearly dependent and is left out. If all
+corrections are lost in this way although residuals exceed \code{eps} (the preconditioned corrections lie in the subspace),
+the residual vectors themselves, which are orthogonal to the subspace, are taken as the new vectors. The accepted
 vectors are multiplied by the matrix and appended. Per added vector the work on the vectors is the same as in
 \code{davidson}: one product, about $2k$ \code{axpy} for the residual, $k$ \code{dot}--\code{axpy} pairs per
 orthogonalization pass and $k$ \code{dot} for the subspace matrix, $k$ being the dimension of the subspace.
+
+\paragraph{Non-symmetric and non-hermitian matrices.} For a matrix with \code{issymmetric()} false the subspace matrix is
+not hermitian: its lower part $v_k^\dagger Av_j$ is computed from the stored products (one more \code{dot} per added vector
+and stored vector, and with \code{incore=false} one more reading of the stored products per iteration), and the subspace
+problem is solved by \code{gdiagonalize}. The preconditioner uses the real parts of the diagonal and of the eigenvalue. The
+element type \code{E} of \code{eivals} selects what is returned, as in \code{davidson}, with one difference in the first case:
+\begin{itemize}
+\item \code{T} real, \code{E} real: the \code{nroots} lowest \emph{real} eigenvalues. Complex pairs which lie before the last
+returned real eigenvalue are not simply skipped: they are converged as well, and only not returned. (A complex Ritz pair
+which is merely ignored gets meaningless corrections, and in a test a wanted real eigenvalue was then missed.) If the
+low eigenvalues are all real, as is typical, this costs nothing. \code{laerror} is called if fewer than \code{nroots} real
+eigenvalues are found.
+\item \code{T} real, \code{E=LA_traits<T>::complextype}: all eigenvalues ordered by the real part, in real arithmetic. A
+complex pair $a\pm ib$ occupies two consecutive roots with the eigenvector $u+iv$ in the two real vectors
+\code{eivecs[i]}, \code{eivecs[i+1]}, normalized to $|u|^2+|v|^2=1$, as in \code{davidson}. Each of the two residuals
+$Au-au+bv$ and $Av-av-bu$ is a residual vector of its own and has to be below \code{eps}. If \code{nroots} cuts a pair,
+both residuals are still converged, but only $u$ is returned.
+\item \code{T} complex, \code{E} complex: general complex matrix, eigenvalues ordered by the real part; a real \code{E} is
+refused by \code{laerror}.
+\end{itemize}
+At a restart the Ritz vectors, which are not orthogonal here, are replaced by an orthonormal basis of their space
+(Gram-Schmidt in the subspace), and a complex pair is never cut.
 
 \paragraph{Convergence.} A root is converged when its residual norm is below \code{eps}; it then gets no further corrections.
 Since the Ritz vectors change slightly when the subspace grows, the residuals of the roots which converged in a smaller
 subspace are computed again in the final one, and the iterations continue if one of them exceeds \code{eps}. On a normal return
 all \code{nroots} residual norms are therefore below \code{eps} in the same subspace. There are two exceptions with a warning
-on \code{std::cout}: all corrections vanish in the orthogonalization, or the subspace is the whole space; the current Ritz
+on \code{std::cout}: also the residual vectors vanish in the orthogonalization, or the subspace is the whole space; the current Ritz
 pairs are then returned (the residuals are at the level of the rounding errors, \code{eps} was too small). \code{laerror} is
 called if \code{maxit} is exceeded.
 
@@ -259,10 +284,17 @@ large residual. Ordered by $|\lambda-\tau|$ they are taken for wanted roots agai
 therefore orders the Ritz pairs by
 \[ |(A-\tau)x|^2=(\lambda-\tau)^2+|Ax-\lambda x|^2, \]
 which is obtained for all Ritz vectors at once from the additional subspace matrix $(Av_j)^\dagger Av_k$ (accurately enough
-for this purpose; the convergence test uses the residual vectors themselves). The price is $k$ more \code{dot} per added
+for this purpose; the convergence test uses the residual vectors themselves). For a non-hermitian matrix $|(A-\tau)x|^2$ is
+used in the same way (the second equality then does not hold), and for a complex eigenvalue the distance is that in the
+complex plane. The price is $k$ more \code{dot} per added
 vector and, with \code{incore=false}, one more reading of the stored products per iteration. In a test (matrix of dimension
 400, five roots closest to a value in the middle of the spectrum) the routine converged in 7 iterations, i.e.\ at most 35
 products, where the ordering by $|\lambda-\tau|$ did not converge at all and \code{davidson} needed 137 products.
+A limitation remains, as in every search inside the spectrum: the roots returned are eigenpairs near the target, but an
+eigenvalue which is not yet represented in the subspace cannot compete, so that the last returned roots need not be the
+closest ones when several eigenvalues have similar distances from the target, or when \code{maxkrylov} is very small. In the
+tests one of six roots was replaced by the next farther one in some cases. Asking for a few more roots than needed is the
+remedy.
 
 \paragraph{Block product.} The products of the matrix with the vectors of one block are independent, and a matrix class can
 often compute them together more cheaply than one by one (data read or generated once, parallel execution). If the class has,
@@ -325,7 +357,9 @@ the work on the vectors grows with the square of the number of products, the lar
 where the product is cheap. A block pays off when the block product is cheaper than the separate products. Independently
 of the block size the routine has a restart for several roots (with \code{maxkrylov=40} the test above needed 100 to 111
 products, \code{davidson} failed), a residual criterion and the ordering for \code{target}; \code{blocksize=1} gives a
-one-vector Davidson method with these properties.
+one-vector Davidson method with these properties. For a real non-symmetric matrix with real low eigenvalues (dense,
+dimension 3000, six roots) the numbers were 46 products for \code{davidson} and 44 to 46 for \code{block_davidson}; with
+\code{maxkrylov=40} again 45 to 46, where \code{davidson} failed.
 
 %-----------------------------------------------------------------------------------------------------------------------------
 \section{Lanczos diagonalization}\label{sec:iterative:lanczos}
@@ -627,6 +661,10 @@ the CG one the norm of the search direction (absolute) and the GMRES one the res
 has no restart at all. \code{block_davidson} restarts with any number of roots.
 \item \code{eps} of \code{block_davidson} is a threshold for the residual norm, not the criterion of \code{davidson}: after
 changing the name of the routine in a call the threshold should be reconsidered.
+\item With \code{target} the last roots returned by \code{block_davidson} need not be the closest ones
+(sec.~\ref{sec:iterative:blockdavidson}); ask for a few more roots.
+\item For a real non-symmetric matrix and a real \code{eivals}, \code{davidson} skips complex eigenvalues without converging
+them, \code{block_davidson} converges those lying before the last returned real one.
 \item The diagonal used for preconditioning must have no small elements of the wrong sign (zero elements are skipped by the
 library classes); in \code{davidson} the denominators $|A_{ii}-\lambda|$ are bounded by 0.1 from below.
 \item \code{doguess=true} (the default of \code{conjgrad} and \code{gmres}) discards the contents of \code{x}.
