@@ -4928,7 +4928,7 @@ block_lanczos(h,r,ceivecs,NULL,m,0,1e-8,1,3000,200,NULL,(const double *)NULL,'n'
 cout <<"Complex hermitean: eigenvalue errors "<<r-rr.subvector(0,m-1);
 }
 
-if(0) //lr_block_davidson: right and left eigenvectors together, compared with dense diagonalization
+if(0) //lr_block_davidson: right and left eigenvectors (two runs and pairing, or the two-sided iteration), compared with dense diagonalization
 {
 int n,m,blocksize;
 cin>>n >>m >>blocksize;
@@ -4967,6 +4967,8 @@ cout <<"Maximum deviation from biorthonormality of the real vectors "<<t<<endl;
 NRVec<double> r(m);
 lr_block_davidson(a,r,eivecs,lefteivecs,NULL,m,0,1e-8,0,3000,8*m,NULL,(const double *)NULL,'n',blocksize);
 cout <<"Real eivals (complex pairs not returned), out of core, restarts "<<r;
+lr_block_davidson(a,rc,eivecs,lefteivecs,NULL,m,0,1e-8,1,1000,300,NULL,(const double *)NULL,'n',blocksize,true);
+cout <<"The two-sided iteration forced "<<rc;
 
 NRMat<complex<double> > c(n,n);
 c.randomize(0.03);

@@ -904,7 +904,8 @@ if(eivecsfile) delete ev;
 } //block_davidson
 
 
-//Two-sided block Davidson method: left and right eigenvectors of a non-symmetric (non-hermitean) matrix together
+//Two-sided block Davidson method: left and right eigenvectors of a non-symmetric (non-hermitean) matrix in one iteration
+//(normally called through lr_block_davidson() below, which first tries two separate runs of block_davidson())
 //The arguments are those of block_davidson() with lefteivecs added after eivecs; with lefteivecs==NULL block_davidson() is called.
 //ONE orthonormal basis U is kept for both kinds of vectors, with the products A U and A^+ U. The right Ritz vectors x = U s and the
 //left ones y = U t are the right and left eigenvectors of the same subspace matrix U^+ A U for the same Ritz value, so that they
@@ -925,7 +926,7 @@ if(eivecsfile) delete ev;
 //eivecsfile receives the right eigenvectors. A symmetric (hermitean) matrix is passed to block_davidson and the vectors are copied.
 //Besides the three stored sets, 6*max(nroots,blocksize)+2 vectors are kept in memory.
 template <typename T, typename Matrix, typename E, typename G=void (*)(NRVec<T> &)>
-void lr_block_davidson(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, NRVec<T> *lefteivecs, const char *eivecsfile,
+void twosided_block_davidson(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, NRVec<T> *lefteivecs, const char *eivecsfile,
 		int nroots=1,  const bool verbose=0, const double eps=LA_precision<typename LA_traits<T>::normtype>::eigensolver_eps(),
 		const bool incore=1, int maxit=100, const int maxkrylov = 500,
 		G initguess=NULL, const typename LA_traits<T>::normtype *target=NULL, const char trans='n', int blocksize=0)
@@ -936,7 +937,7 @@ if(!lefteivecs)
 	block_davidson(bigmat,eivals,eivecs,eivecsfile,nroots,verbose,eps,incore,maxit,maxkrylov,initguess,target,trans,blocksize);
 	return;
 	}
-if(trans!='n' && trans!='N' && trans!='t' && trans!='T' && trans!='c' && trans!='C') laerror("illegal trans in lr_block_davidson");
+if(trans!='n' && trans!='N' && trans!='t' && trans!='T' && trans!='c' && trans!='C') laerror("illegal trans in twosided_block_davidson");
 if(bigmat.issymmetric()) //the left eigenvectors are the right ones
 	{
 	block_davidson(bigmat,eivals,lefteivecs,eivecsfile,nroots,verbose,eps,incore,maxit,maxkrylov,initguess,target,trans,blocksize);
@@ -945,14 +946,14 @@ if(bigmat.issymmetric()) //the left eigenvectors are the right ones
 	}
 const bool cplx = LA_traits<E>::is_complex(); //complex eigenvalues are wanted
 const bool pairs = !LA_traits<T>::is_complex(); //complex eigenvector of a real matrix as two real vectors
-if(!pairs && !cplx) laerror("complex eivals needed for a non-hermitean complex matrix in lr_block_davidson");
-if(!pairs && (trans=='t'||trans=='T')) laerror("trans 't' is not possible for a complex matrix in lr_block_davidson");
+if(!pairs && !cplx) laerror("complex eivals needed for a non-hermitean complex matrix in twosided_block_davidson");
+if(!pairs && (trans=='t'||trans=='T')) laerror("trans 't' is not possible for a complex matrix in twosided_block_davidson");
 const char transl= (trans=='n'||trans=='N') ? (pairs?'t':'c') : 'n'; //for the products with the hermitean conjugate of op(A)
 const int n=bigmat.nrows();
-if ( n!= (int)bigmat.ncols()) laerror("non-square matrix in lr_block_davidson");
-if(eivals.size()<nroots) laerror("too small eivals dimension in lr_block_davidson");
+if ( n!= (int)bigmat.ncols()) laerror("non-square matrix in twosided_block_davidson");
+if(eivals.size()<nroots) laerror("too small eivals dimension in twosided_block_davidson");
 const int maxk=std::min(maxkrylov,n); //maximum dimension of the subspace
-if(nroots<1 || nroots>maxk) laerror("illegal number of roots in lr_block_davidson");
+if(nroots<1 || nroots>maxk) laerror("illegal number of roots in twosided_block_davidson");
 if(blocksize<=0) blocksize=nroots;
 if(blocksize>maxk) blocksize=maxk;
 const int nstart=std::max(nroots,blocksize); //number of start vectors
@@ -1199,7 +1200,7 @@ if(k+nc>maxk && k<n) //restart from an orthonormal basis of the right and left R
 if(k+nc>maxk) nc=maxk-k;
 if(nc==0)
 	{
-	if(k<n) laerror("maxkrylov too small in lr_block_davidson");
+	if(k<n) laerror("maxkrylov too small in twosided_block_davidson");
 	std::cout<<"LR block Davidson: warning: the subspace is the whole space and the residuals are not below eps\n";
 	std::cout.flush();
 	goto converged;
@@ -1223,7 +1224,7 @@ for(int a=0; a<nc; ++a)
 	}
 }
 }
-laerror("no convergence in lr_block_davidson");
+laerror("no convergence in twosided_block_davidson");
 
 converged:
 if(verbose) {std::cout << "LR block Davidson converged in "<<it<<" iterations.\n"; std::cout.flush();}
@@ -1254,7 +1255,7 @@ for(int i=0; i<k && m<nroots; ++i)
 		}
 	m+= cut?2:1;
 	}
-if(m<nroots) laerror("fewer real eigenvalues than nroots found in lr_block_davidson");
+if(m<nroots) laerror("fewer real eigenvalues than nroots found in twosided_block_davidson");
 if(m==nroots)
 	{
 	cr=cr.submatrix(0,k-1,0,nroots-1);
@@ -1295,6 +1296,91 @@ for(int i=0; i<nroots; ++i)
 	}
 if(eivecsfile) delete ev;
 }
+} //twosided_block_davidson
+
+
+//Left and right eigenvectors of a non-symmetric (non-hermitean) matrix, paired and biorthonormal
+//The arguments are those of block_davidson() with lefteivecs added after eivecs and twosided at the end;
+//with lefteivecs==NULL block_davidson() is called.
+//Normally two separate runs of block_davidson() are made, for the right and (by trans) for the left eigenvectors, which needs
+//fewer products than the two-sided iteration. Then the left vectors are replaced by the dual basis of the right ones in their span,
+//so that lefteivecs[i]^+ eivecs[j] = delta_ij (the NORMALIZATION described at twosided_block_davidson() above); this defines
+//the pairing without any comparison of eigenvalues. The eigenvalues are recomputed as the two-sided Rayleigh quotients y^+ A x
+//(one more product per root). This is right only if both runs found the same roots; if the overlap matrix of the two sets
+//of vectors shows that they did not, or if nroots cuts a complex pair, twosided_block_davidson() is called (with a warning).
+//twosided=true calls twosided_block_davidson() at once.
+template <typename T, typename Matrix, typename E, typename G=void (*)(NRVec<T> &)>
+void lr_block_davidson(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, NRVec<T> *lefteivecs, const char *eivecsfile,
+		int nroots=1,  const bool verbose=0, const double eps=LA_precision<typename LA_traits<T>::normtype>::eigensolver_eps(),
+		const bool incore=1, int maxit=100, const int maxkrylov = 500,
+		G initguess=NULL, const typename LA_traits<T>::normtype *target=NULL, const char trans='n', int blocksize=0, const bool twosided=false)
+{
+typedef typename LA_traits<T>::normtype normtype;
+if(!lefteivecs)
+	{
+	block_davidson(bigmat,eivals,eivecs,eivecsfile,nroots,verbose,eps,incore,maxit,maxkrylov,initguess,target,trans,blocksize);
+	return;
+	}
+if(twosided || bigmat.issymmetric())
+	{
+	twosided_block_davidson(bigmat,eivals,eivecs,lefteivecs,eivecsfile,nroots,verbose,eps,incore,maxit,maxkrylov,initguess,target,trans,blocksize);
+	return;
+	}
+const bool pairs = !LA_traits<T>::is_complex(); //complex eigenvector of a real matrix as two real vectors
+if(!pairs && (trans=='t'||trans=='T')) laerror("trans 't' is not possible for a complex matrix in lr_block_davidson");
+const char transl= (trans=='n'||trans=='N') ? (pairs?'t':'c') : 'n'; //hermitean conjugate of op(A)
+NRVec<NRVec<T> > x(nroots),y(nroots); //right and left eigenvectors of the separate runs
+NRVec<E> eleft(eivals.size());
+NRMat<T> o(nroots,nroots);
+
+block_davidson(bigmat,eivals,&x[0],eivecsfile,nroots,verbose,eps,incore,maxit,maxkrylov,initguess,target,trans,blocksize);
+bool ok= !(pairs && LA_traits<E>::imagpart(eivals[nroots-1])>0); //nroots must not cut a complex pair
+if(ok)
+	{
+	block_davidson(bigmat,eleft,&y[0],(const char *)NULL,nroots,verbose,eps,incore,maxit,maxkrylov,initguess,target,transl,blocksize);
+	//overlap matrix of the left and right vectors: nearly singular if the two runs did not find the same roots
+	for(int i=0; i<nroots; ++i) for(int j=0; j<nroots; ++j) o(i,j)=y[i]*x[j];
+	NRMat<T> tmp(o),u(nroots,nroots),vt(nroots,nroots);
+	NRVec<normtype> sv(nroots);
+	singular_decomposition(tmp,&u,sv,&vt);
+	if(verbose) {std::cout <<"lr_block_davidson: singular values of the overlap matrix of the left and right vectors from "<<sv[nroots-1]<<" to "<<sv[0]<<"\n"; std::cout.flush();}
+	ok= sv[nroots-1]>std::sqrt(eps)*sv[0];
+	}
+if(!ok)
+	{
+	std::cout <<"lr_block_davidson: warning: the separate runs for the left and right eigenvectors cannot be paired, the two-sided method is used\n";
+	std::cout.flush();
+	//started from the right eigenvectors, which are already known
+	twosided_block_davidson(bigmat,eivals,eivecs,lefteivecs,eivecsfile,nroots,verbose,eps,incore,maxit,maxkrylov,
+		[&](NRVec<T> &v, int i){if(i<nroots) v|=x[i]; else v.randomize(1.);},target,trans,blocksize);
+	return;
+	}
+
+//dual basis: lefteivecs[i] = sum_k conj(o^{-1}(i,k)) y[k], so that lefteivecs[i]^+ x[j] = delta_ij
+const NRMat<T> oi=calcinverse(o);
+NRVec<T> vec(bigmat.nrows()),vec2;
+for(int i=0; i<nroots; ++i)
+	{
+	vec.clear();
+	for(int k=0; k<nroots; ++k) vec.axpy(LA_traits<T>::conjugate(oi(i,k)),y[k]);
+	lefteivecs[i]|=vec;
+	}
+//eigenvalues as two-sided Rayleigh quotients; for a complex pair of a real matrix from the 2x2 block of y^+ A x
+for(int i=0; i<nroots; ++i)
+	{
+	bigmat.gemv((T)0,vec,trans,(T)1,x[i]);
+	if(pairs && LA_traits<E>::imagpart(eivals[i])>0)
+		{
+		vec2.resize(bigmat.nrows());
+		bigmat.gemv((T)0,vec2,trans,(T)1,x[i+1]);
+		eivals[i]=(lefteivecs[i]*vec+lefteivecs[i+1]*vec2)*(normtype)0.5;
+		LA_traits<E>::setimagpart(eivals[i],LA_traits<T>::realpart(lefteivecs[i]*vec2-lefteivecs[i+1]*vec)*(normtype)0.5);
+		eivals[i+1]=LA_traits<E>::conjugate(eivals[i]);
+		++i;
+		}
+	else eivals[i]=lefteivecs[i]*vec;
+	}
+if(eivecs) for(int i=0; i<nroots; ++i) eivecs[i]=x[i];
 } //lr_block_davidson
 
 
