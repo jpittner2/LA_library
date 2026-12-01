@@ -42,11 +42,6 @@ namespace LA {
 //complex E, real T: all eigenvalues ordered by the real part; a complex pair a+-ib has the eigenvector u+-iv stored as two real vectors
 //u,v (first the eigenvalue with b>0) normalized to |u|^2+|v|^2=1; if the pair is cut by nroots, only u is returned
 //complex E, complex T: general complex (non-hermitean) matrix, eigenvalues ordered by the real part
-//@@@ for large krylov spaces >200 it can occur 'convergence problem in sygv/syev in diagonalize()'
-//@@@options: overridesymmetric (for nrmat)
-//@@@small matrix gdiagonalize - shift complex roots up (option to gdiagonalize?)
-//@@@test gdiagonalize whether it sorts the roots and what for complex ones
-//@@@implement start from larger Krylov space than a single vector - useful for multiroot solutions
 
 
 //Davidson algorithm: J. Comput. Phys. 17, 87 (1975)

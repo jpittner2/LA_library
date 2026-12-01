@@ -25,9 +25,8 @@
 #include "auxstorage.h"
 #include "davidson.h"
 
-//TODO:
-//@@@implement restart when Krylov space is exceeded
-//@@@implement inital guess of more than 1 vector (also in davidson); see block_lanczos and block_davidson
+//lanczos() has no restart and starts from one vector; block_lanczos() below restarts and starts from a block of vectors
+//(with blocksize=1 it is the method of lanczos() with ghosts=2)
 
 namespace LA {
 
