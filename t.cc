@@ -4743,6 +4743,75 @@ davidson(h,r,ceivecs,NULL,m,0,1e-8,1,1000,300);
 cout <<"Davidson, the same "<<r;
 }
 
+if(0) //block_davidson for symmetric and hermitean matrices compared with dense diagonalization
+{
+int n,m,blocksize;
+cin>>n >>m >>blocksize;
+NRSMat<double> a(n);
+a.randomize(0.05);
+for(int i=0; i<n; ++i) a(i,i)= 0.5*i;
+NRVec<double> rr(n);
+{
+NRSMat<double> aa(a);
+diagonalize(aa,rr,(NRMat<double> *)NULL);
+}
+NRVec<double> r(m);
+NRVec<double> *eivecs = new NRVec<double>[m];
+block_davidson(a,r,eivecs,NULL,m,1,1e-8,1,1000,300,NULL,(const double *)NULL,'n',blocksize);
+cout <<"Eigenvalue errors "<<r-rr.subvector(0,m-1);
+for(int i=0; i<m; ++i)
+	{
+	NRVec<double> x(n);
+	a.gemv(0.,x,'n',1.,eivecs[i]);
+	x.axpy(-r[i],eivecs[i]);
+	cout <<"root "<<i<<" residual norm "<<x.norm()<<endl;
+	}
+
+//start vectors from a lambda with its own data, vectors in scratch files, restarts
+double mix=0.1;
+block_davidson(a,r,eivecs,NULL,m,0,1e-8,0,1000,3*m,[&](NRVec<double> &v, int i){v=0; v[i]=1; v[i+1]=mix;},(const double *)NULL,'n',blocksize);
+cout <<"Lambda guess, out of core, restarts: eigenvalue errors "<<r-rr.subvector(0,m-1);
+
+//roots closest to a target inside the spectrum
+{
+const double target=rr[n/3]+0.01;
+NRVec<double> key(n);
+for(int i=0; i<n; ++i) key[i]=abs(rr[i]-target);
+NRPerm<int> p(n);
+key.sort(0,p);
+block_davidson(a,r,eivecs,NULL,m,0,1e-8,1,1000,300,NULL,&target,'n',blocksize);
+for(int i=0; i<m; ++i) cout <<"target root "<<i<<" "<<r[i]<<" exact "<<rr[p[i+1]-1]<<endl;
+}
+
+//a matrix class with the block gemv (vectors as rows), which is detected and used: see the first lines of the output
+struct blockmat
+	{
+	NRSMat<double> a;
+	int nrows() const {return a.nrows();}
+	int ncols() const {return a.ncols();}
+	bool issymmetric() const {return true;}
+	const double *diagonalof(NRVec<double> &r, const bool divide=0, bool cache=false) const {return a.diagonalof(r,divide,cache);}
+	void gemv(const double beta, NRVec<double> &r, const char trans, const double alpha, const NRVec<double> &x) const {a.gemv(beta,r,trans,alpha,x);}
+	void gemv(const double beta, NRMat<double> &r, const char trans, const double alpha, const NRMat<double> &x) const {r.gemm(beta,x,'n',NRMat<double>(a),'t',alpha);}
+	};
+blockmat b;
+b.a=a;
+block_davidson(b,r,eivecs,NULL,m,1,1e-8,1,1000,300,NULL,(const double *)NULL,'n',blocksize);
+cout <<"Block gemv: eigenvalue errors "<<r-rr.subvector(0,m-1);
+
+//complex hermitean matrix with a real vector of eigenvalues
+NRSMat<complex<double> > h(n);
+h.randomize(0.05);
+for(int i=0; i<n; ++i) h(i,i)= 0.5*i;
+{
+NRSMat<complex<double> > hh(h);
+diagonalize(hh,rr,(NRMat<complex<double> > *)NULL);
+}
+NRVec<complex<double> > *ceivecs = new NRVec<complex<double> >[m];
+block_davidson(h,r,ceivecs,NULL,m,0,1e-8,1,1000,300,NULL,(const double *)NULL,'n',blocksize);
+cout <<"Complex hermitean: eigenvalue errors "<<r-rr.subvector(0,m-1);
+}
+
 if(0)
 {
 NRMat<double> a;

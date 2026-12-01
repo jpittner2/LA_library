@@ -8,6 +8,8 @@ This chapter describes the header-only iterative algorithms of \LA{}:
 \begin{itemize}
 \item \code{davidson()} (\header{davidson.h}): a few lowest (or closest to a target) eigenpairs of a large real symmetric or
 complex hermitian matrix, or right (optionally left) eigenpairs of a real non-symmetric or complex non-hermitian matrix;
+\item \code{block_davidson()} (\header{davidson.h}): the block variant for symmetric and hermitian matrices, adding several
+vectors to the subspace per iteration, with a restart for several roots and a residual criterion;
 \item \code{lanczos()} (\header{lanczos.h}): a few lowest (or closest to a target) eigenpairs of a large hermitian matrix;
 \item \code{conjgrad()} (\header{conjgrad.h}) and \code{gmres()} (\header{gmres.h}): solution of large linear systems $Ax=b$,
 or of the normal equations $A\Tr Ax=A\Tr b$ for rectangular $A$ (least squares);
@@ -61,6 +63,7 @@ the caller with the right size. With $\beta=0$ the previous contents of \code{r}
  & \code{issymmetric} & \code{diagonalof} & \code{gemv} \\
 \midrule
 \code{davidson} & yes & \code{divide=false} & \code{trans} (default \code{'n'}), $\beta=0$ \\
+\code{block_davidson} & yes (must be true) & \code{divide=false} & \code{trans}, $\beta=0$; optionally the block \code{gemv} (sec.~\ref{sec:iterative:blockdavidson}) \\
 \code{lanczos} & yes (must be true) & \code{divide=false}, only without \code{initguess} & \code{trans} (default \code{'n'}), $\beta=0$ and $\beta=1$ \\
 \code{conjgrad} & -- & \code{divide=true}, if \code{precondition} & \code{'n'}; \code{'t'} (\code{'c'} for complex \code{T}) if \code{doguess} or non-square \\
 \code{gmres} & -- & \code{divide=true}, if \code{precondition} & \code{'n'}; \code{'t'} (\code{'c'} for complex \code{T}) if \code{doguess} or non-square \\
@@ -92,7 +95,8 @@ disk space is released when the process ends.
 \code{eivals}, so that the eigenvalue vector can be real or complex independently of \code{T}. A literal \code{NULL} passed for one of the pointer parameters depending on \code{T} (\code{eivecs},
 \code{initguess}, \code{target}) makes the deduction fail; either cast it (\code{(NRVec<double> *)NULL}, as in t.cc) or give
 \code{T} explicitly: \code{davidson<double>(a,e,NULL,NULL,2)} (verified). Arguments left at their default values are not a
-problem.
+problem. In \code{block_davidson} the type \code{G} of \code{initguess} is one more deduced template argument, so that
+\code{T} is deduced from \code{eivecs} only and a literal \code{NULL} for \code{initguess} is accepted.
 
 %-----------------------------------------------------------------------------------------------------------------------------
 \section{Davidson diagonalization}\label{sec:iterative:davidson}
@@ -189,6 +193,139 @@ The file has no header; it is read back with the \code{get} methods without dime
 implicitly given one, built column by column by \code{gemv} on unit vectors (for debugging). \code{T} must be given:
 \code{explicit_matrix<double>(a)}. Same as \code{reconstructmatrix} in chapter~\ref{ch:nonclass}.}
 \end{lareference}
+
+%-----------------------------------------------------------------------------------------------------------------------------
+\section{Block Davidson diagonalization}\label{sec:iterative:blockdavidson}
+
+\laheader{davidson.h}
+
+\begin{lareference}
+\lafunc{template <typename T, typename Matrix, typename E, typename G=void (*)(NRVec<T> &)> void block_davidson(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, const char *eivecsfile, int nroots=1, const bool verbose=0, const double eps=LA_precision<normtype>::eigensolver_eps(), const bool incore=1, int maxit=100, const int maxkrylov = 500, G initguess=NULL, const typename LA_traits<T>::normtype *target=NULL, const char trans='n', int blocksize=0)}{
+Block Davidson method (the method of Davidson \cite{iterative:davidson1975} with the simultaneous expansion of Liu
+\cite{iterative:liu1978}) for the \code{nroots} lowest (or closest to \code{*target}) eigenvalues of a real symmetric or
+complex hermitian matrix: up to \code{blocksize} correction vectors are added to the subspace in each iteration. The argument
+list is that of \code{davidson} with \code{blocksize} appended, so that a call can be switched by changing the name; the
+differences are described below. At present \code{bigmat.issymmetric()} must be \code{true} (\code{laerror} otherwise).}
+\end{lareference}
+
+\paragraph{Differences from \code{davidson}.}
+\begin{itemize}
+\item \code{blocksize}: maximum number of vectors added to the subspace in one iteration; 0 (the default) means \code{nroots}.
+The method starts from $\max(\mathtt{nroots},\mathtt{blocksize})$ vectors.
+\item \code{eps}: threshold for the \emph{norm of the residual} $|Ax-\lambda x|$ of each root, not for the last expansion
+coefficient. The same number is thus a different criterion: in the tests \code{davidson} with \code{eps=1e-6} returned
+residual norms of $4\cdot10^{-8}$ to $10^{-7}$.
+\item \code{maxit}: maximum number of iterations after the initial one; each iteration needs up to \code{blocksize} matrix-vector
+products.
+\item \code{nroots}, \code{maxkrylov}: \code{maxkrylov} is limited by $n$; \code{nroots} larger than that is refused by
+\code{laerror} (not reduced silently). When the subspace is full, the method restarts from the Ritz vectors of the
+$\mathtt{nroots}+\mathtt{blocksize}$ lowest roots (fewer if they would leave no room for a new block, at least \code{nroots});
+this works for any number of roots, converged or not. \code{maxkrylov==nroots}$<n$ leaves no room and is an error.
+\item \code{initguess}: a function, functor or lambda. If it takes \code{(NRVec<T> &v)} as in \code{davidson}, it provides the
+first start vector; if it takes \code{(NRVec<T> &v, int i)}, it is called for all start vectors,
+$i=0,\dots,\max(\mathtt{nroots},\mathtt{blocksize})-1$. The vectors need be neither normalized nor orthogonal. The remaining
+start vectors, and replacements of linearly dependent ones, are unit vectors at the lowest diagonal elements (with
+\code{target} at the diagonal elements closest to it). A callback with another signature does not compile. A lambda can
+carry its data, e.g.\ \code{[\&](NRVec<double> \&v, int i)\{v=guesses[i];\}}.
+\item \code{target}: the roots are chosen and ordered by $|(A-\tau)x|$ instead of $|\lambda-\tau|$, see below.
+\item Memory: with \code{incore=false} the two sets of subspace vectors are in scratch files, but
+$2\max(\mathtt{nroots},\mathtt{blocksize})+2$ vectors are still kept in memory. The storage is released also if the routine is
+left by an exception.
+\end{itemize}
+The requirements on the matrix class are those of \code{davidson} (table~\ref{tab:iterative:matrix}); \code{eivals},
+\code{eivecs}, \code{eivecsfile}, \code{verbose}, \code{incore} and \code{trans} have the same meaning.
+
+\paragraph{Algorithm.} The subspace vectors $v_k$ are kept orthonormal, together with the products $Av_k$ and the subspace
+matrix $H_{jk}=v_j^\dagger Av_k$, whose standard eigenproblem is solved by \code{diagonalize} in each iteration. For up to
+\code{blocksize} of the lowest roots which are not converged the residuals $\rho=\sum_kc_k(Av_k-\lambda v_k)$ are formed,
+and from those with $|\rho|\geq$ \code{eps} the correction vectors $\delta_i=\rho_i/\mathrm{d}_i$, $\mathrm{d}_i=A_{ii}-\lambda$
+with $|\mathrm{d}_i|$ limited from below by 0.1 as in \code{davidson}. The corrections are orthonormalized by Gram-Schmidt to
+the subspace and to each other (repeated, at most three times, while the norm of a vector drops below 0.7 of its value before
+the pass); a vector whose norm drops by a factor of $1000\,\epsilon$ is linearly dependent and is left out. The accepted
+vectors are multiplied by the matrix and appended. Per added vector the work on the vectors is the same as in
+\code{davidson}: one product, about $2k$ \code{axpy} for the residual, $k$ \code{dot}--\code{axpy} pairs per
+orthogonalization pass and $k$ \code{dot} for the subspace matrix, $k$ being the dimension of the subspace.
+
+\paragraph{Convergence.} A root is converged when its residual norm is below \code{eps}; it then gets no further corrections.
+Since the Ritz vectors change slightly when the subspace grows, the residuals of the roots which converged in a smaller
+subspace are computed again in the final one, and the iterations continue if one of them exceeds \code{eps}. On a normal return
+all \code{nroots} residual norms are therefore below \code{eps} in the same subspace. There are two exceptions with a warning
+on \code{std::cout}: all corrections vanish in the orthogonalization, or the subspace is the whole space; the current Ritz
+pairs are then returned (the residuals are at the level of the rounding errors, \code{eps} was too small). \code{laerror} is
+called if \code{maxit} is exceeded.
+
+\paragraph{Roots closest to a target.} Ritz values inside the spectrum can be spurious: far from any eigenvalue, with a
+large residual. Ordered by $|\lambda-\tau|$ they are taken for wanted roots again and again. With \code{target} the routine
+therefore orders the Ritz pairs by
+\[ |(A-\tau)x|^2=(\lambda-\tau)^2+|Ax-\lambda x|^2, \]
+which is obtained for all Ritz vectors at once from the additional subspace matrix $(Av_j)^\dagger Av_k$ (accurately enough
+for this purpose; the convergence test uses the residual vectors themselves). The price is $k$ more \code{dot} per added
+vector and, with \code{incore=false}, one more reading of the stored products per iteration. In a test (matrix of dimension
+400, five roots closest to a value in the middle of the spectrum) the routine converged in 7 iterations, i.e.\ at most 35
+products, where the ordering by $|\lambda-\tau|$ did not converge at all and \code{davidson} needed 137 products.
+
+\paragraph{Block product.} The products of the matrix with the vectors of one block are independent, and a matrix class can
+often compute them together more cheaply than one by one (data read or generated once, parallel execution). If the class has,
+besides the \code{gemv} for vectors, also a \code{gemv} for matrices whose \emph{rows} are the vectors,
+\begin{lstlisting}
+void gemv(const T beta, NRMat<T> &r, const char trans,
+          const T alpha, const NRMat<T> &x) const;
+//row i of r = beta*(row i of r) + alpha*op(A)*(row i of x);
+//called with beta=0 and r allocated with the size of x
+\end{lstlisting}
+\code{block_davidson} calls it once per iteration; otherwise it calls the \code{gemv} for vectors for each vector. Nothing has
+to be declared, the routine finds out at compile time (next paragraph). With \code{verbose} the first lines of the output say
+which product is used; this is worth checking, since a function with a slightly different signature is silently not
+recognized. None of the \LA{} matrix classes has the block \code{gemv} at present.
+
+\paragraph{How the capabilities of the caller's classes are detected.} Whether the matrix class has the block \code{gemv},
+and with which arguments the guess can be called, is decided by the compiler by a C++11 technique which may be useful elsewhere:
+\begin{lstlisting}
+template<typename T, typename Matrix>
+auto block_gemv(const Matrix &bigmat, NRVec<T> *y,
+                const char trans, const NRVec<T> *x,
+                const int nvec, int)
+  -> decltype(bigmat.gemv((T)0, std::declval<NRMat<T> &>(),
+              trans, (T)1, std::declval<const NRMat<T> &>()),
+              bool())
+{/* one call of the block gemv on matrices of rows */ return true;}
+
+template<typename T, typename Matrix>
+bool block_gemv(const Matrix &bigmat, NRVec<T> *y,
+                const char trans, const NRVec<T> *x,
+                const int nvec, long)
+{/* loop of the simple gemv */ return false;}
+
+//the call in block_davidson
+bool blockproduct=block_gemv(bigmat,&y[0],trans,&x[0],nc,0);
+\end{lstlisting}
+\begin{itemize}
+\item \code{auto f(...) -> type} is the trailing form of the return type; unlike the usual form it can use the arguments of the
+function (\code{bigmat}, \code{trans}).
+\item \code{decltype(expression)} is the type of an expression, which is not evaluated. For a comma expression it is the type
+of its last operand, here \code{bool}. The first operand, the call of the block \code{gemv}, is there only to be checked by
+the compiler.
+\item \code{std::declval<X>()} (header \code{<utility>}) stands for ``some object of type \code{X}'' in such an unevaluated
+expression, so that no real matrix is needed.
+\item If the expression cannot be compiled for the given \code{Matrix}, it is not an error: the function template is silently
+removed from the candidates of the call (``substitution failure is not an error'', SFINAE). For a class without the block
+\code{gemv} only the second function remains.
+\item If both remain, the last argument decides. The call passes the constant \code{0}, which is an \code{int}: the first
+function takes it without conversion and is preferred, the second one needs the conversion to \code{long}.
+\end{itemize}
+The guess is treated in the same way by two functions \code{callguess} whose trailing types contain \code{g(v,i)} and
+\code{g(v)}. A function \code{hasguess} with overloads for a pointer to function (compared with \code{NULL}), for any other
+object (functor or lambda, always present) and for a literal \code{NULL} tells whether a guess was given at all.
+
+\paragraph{Number of products.} A larger block does not reduce the number of matrix-vector products; it rather increases it
+slightly, since each correction is made with less information than in the one-vector method. In a test (sparse symmetric
+matrix of dimension 200000, six lowest roots, residual norms about $10^{-7}$) \code{davidson} needed 82 products and
+\code{block_davidson} 81, 84, 88 and 99 for \code{blocksize} 1, 2, 4 and 6; with twelve roots 142 against 144 to 166. Since
+the work on the vectors grows with the square of the number of products, the larger blocks were also slower in this test,
+where the product is cheap. A block pays off when the block product is cheaper than the separate products. Independently
+of the block size the routine has a restart for several roots (with \code{maxkrylov=40} the test above needed 100 to 111
+products, \code{davidson} failed), a residual criterion and the ordering for \code{target}; \code{blocksize=1} gives a
+one-vector Davidson method with these properties.
 
 %-----------------------------------------------------------------------------------------------------------------------------
 \section{Lanczos diagonalization}\label{sec:iterative:lanczos}
@@ -441,6 +578,7 @@ davidson(h,e,v,NULL,nroots,false,1e-8);            //vectors in memory
 std::cout << "eigenvalues "<<e;
 davidson(h,e,v,NULL,nroots,false,1e-8,false);      //vectors in scratch files
 lanczos(h,e,v,NULL,nroots,false,1e-10);            //the same by Lanczos
+block_davidson(h,e,v,NULL,nroots,false,1e-8);      //block Davidson, residual norms below 1e-8
 NRMat<double> hd = explicit_matrix<double>(h);     //for checking by dense diagonalization
 delete[] v;
 }
@@ -486,7 +624,9 @@ corrupts the stored Krylov vectors (sec.~\ref{sec:iterative:matrix}).
 \item The Davidson threshold \code{eps} bounds the last expansion coefficient, the Lanczos one the change of the eigenvalues,
 the CG one the norm of the search direction (absolute) and the GMRES one the residual relative to the initial one.
 \item \code{davidson} with several roots fails if \code{maxkrylov} is reached after the first root has converged; \code{lanczos}
-has no restart at all.
+has no restart at all. \code{block_davidson} restarts with any number of roots.
+\item \code{eps} of \code{block_davidson} is a threshold for the residual norm, not the criterion of \code{davidson}: after
+changing the name of the routine in a call the threshold should be reconsidered.
 \item The diagonal used for preconditioning must have no small elements of the wrong sign (zero elements are skipped by the
 library classes); in \code{davidson} the denominators $|A_{ii}-\lambda|$ are bounded by 0.1 from below.
 \item \code{doguess=true} (the default of \code{conjgrad} and \code{gmres}) discards the contents of \code{x}.

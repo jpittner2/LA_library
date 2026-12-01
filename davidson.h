@@ -23,6 +23,8 @@
 #include "sparsemat.h"
 #include "nonclass.h"
 #include "auxstorage.h"
+#include <utility>
+#include <limits>
 
 namespace LA {
 
@@ -357,6 +359,409 @@ else  {delete s0; delete s1;}
 
 if(flag) laerror("no convergence in davidson");
 } //davidson
+
+
+//-----------------------------------------------------------------------------------------------------------------------
+//Block Davidson method: several correction vectors are added to the subspace in each iteration
+//(Davidson 1975 and Liu's simultaneous expansion method, see the manual)
+//
+//Helper functions which choose at compile time what the classes of the caller can do. The technique (C++11):
+//a function template declared with a trailing return type   auto f(args) -> decltype(expression, type())
+//has the return type "type" (decltype of a comma expression is the type of its last operand), but the compiler must be able
+//to compile "expression" with the given template arguments; if it cannot, it is not an error, this function template
+//is silently left out of the candidates of the call ("substitution failure is not an error", SFINAE).
+//Two such functions differ in the type of the last dummy argument, int and long; they are called with the constant 0,
+//which is an int, so that the first one is preferred whenever it exists, and the second one is the fallback.
+//std::declval<X>() stands for "some object of type X" inside decltype, where nothing is evaluated.
+
+//product of the matrix with nvec vectors, y[i] = op(A) x[i]; returns true if it was done by one call
+//the first function exists only if the matrix class has a block gemv with the vectors as ROWS of matrices,
+//gemv(const T beta, NRMat<T> &r, const char trans, const T alpha, const NRMat<T> &x) const, the second one repeats the simple gemv
+template<typename T, typename Matrix>
+auto block_gemv(const Matrix &bigmat, NRVec<T> *y, const char trans, const NRVec<T> *x, const int nvec, int)
+	-> decltype(bigmat.gemv((T)0,std::declval<NRMat<T> &>(),trans,(T)1,std::declval<const NRMat<T> &>()), bool())
+{
+const int n=x[0].size();
+NRMat<T> xm(nvec,n),ym(nvec,n);
+for(int i=0; i<nvec; ++i) xm.rowset(x[i],i);
+bigmat.gemv((T)0,ym,trans,(T)1,xm);
+for(int i=0; i<nvec; ++i) y[i]=ym.row(i);
+return true;
+}
+
+template<typename T, typename Matrix>
+bool block_gemv(const Matrix &bigmat, NRVec<T> *y, const char trans, const NRVec<T> *x, const int nvec, long)
+{
+for(int i=0; i<nvec; ++i)
+	{
+	y[i].resize(x[i].size()); //detaches from a stored vector
+	bigmat.gemv((T)0,y[i],trans,(T)1,x[i]);
+	}
+return false;
+}
+
+//call of the initial guess, which can be a function, a functor or a lambda taking (NRVec<T> &v, int i) for the i-th start vector
+//(returns true), or only (NRVec<T> &v) as in davidson() (returns false); anything else does not compile
+template<typename T, typename G>
+auto callguess(G &g, NRVec<T> &v, const int i, int) -> decltype(g(v,i), bool()) {g(v,i); return true;}
+template<typename T, typename G>
+auto callguess(G &g, NRVec<T> &v, const int i, long) -> decltype(g(v), bool()) {g(v); return false;}
+template<typename T>
+inline bool callguess(long, NRVec<T> &v, const int i, int) {return false;} //for a literal NULL, never executed
+
+//was a guess given? overloads for a functor or lambda, a pointer to function (more specialized, so it is preferred for pointers) and NULL
+template<typename G>
+inline bool hasguess(const G &g) {return true;}
+template<typename G>
+inline bool hasguess(G *g) {return g!=NULL;}
+inline bool hasguess(long) {return false;}
+
+//the vectors of an iterative method, kept in memory or in a scratch file
+template<typename T>
+class krylovvectors
+	{
+	NRVec<T> *v;
+	AuxStorage<T> *s;
+	const int nmax;
+public:
+	krylovvectors(const int n, const bool incore) : v(incore?new NRVec<T>[n]:NULL), s(incore?NULL:new AuxStorage<T>), nmax(n) {};
+	~krylovvectors() {delete[] v; delete s;};
+	krylovvectors(const krylovvectors &) = delete;
+	krylovvectors & operator=(const krylovvectors &) = delete;
+	const NRVec<T> &get(const int i, NRVec<T> &buf) const {if(v) return v[i]; s->get(buf,i); return buf;}; //buf must have the right size, it is used only with the file
+	void put(const NRVec<T> &x, const int i) {if(v) v[i]=x; else s->put(x,i);}; //in memory the data are shared with x
+	void transform(const NRMat<T> &c, const int nold, const int nnew, NRVec<T> &work, NRVec<T> &buf); //v_i := sum_{j<nold} v_j c(j,i) for i<nnew
+	};
+
+template<typename T>
+void krylovvectors<T>::transform(const NRMat<T> &c, const int nold, const int nnew, NRVec<T> &work, NRVec<T> &buf)
+{
+NRVec<T> *vnew= v? new NRVec<T>[nmax] : NULL;
+AuxStorage<T> *snew= v? NULL : new AuxStorage<T>;
+for(int i=0; i<nnew; ++i)
+	{
+	work.resize(buf.size()); //detaches from the vector stored before
+	work.clear();
+	for(int j=0; j<nold; ++j) work.axpy(c(j,i),get(j,buf));
+	if(v) vnew[i]=work; else snew->put(work,i);
+	}
+delete[] v;
+delete s;
+v=vnew;
+s=snew;
+}
+
+
+//Block Davidson diagonalization of a real symmetric or complex hermitean matrix
+//the arguments are those of davidson() with these differences:
+//blocksize: maximum number of vectors added to the subspace in one iteration (default 0 = nroots)
+//eps: threshold for the NORM OF THE RESIDUAL A x - lambda x of each root (not for the last expansion coefficient as in davidson)
+//maxit: maximum number of iterations, each of them needs up to blocksize products of the matrix with a vector
+//maxkrylov: when it is reached, the method restarts from the Ritz vectors of the lowest nroots+blocksize roots; several roots are no problem
+//initguess: as in davidson, or a function, functor or lambda taking (NRVec<T> &v, int i), called for each of the max(nroots,blocksize)
+//start vectors; the remaining start vectors, and replacements of linearly dependent ones, are unit vectors at the lowest
+//diagonal elements (at the ones closest to the target)
+//target: the roots are chosen and ordered by |(A-target) x| instead of |lambda-target| (see the comment in the code)
+//the matrix class needs what davidson needs; if it has also the block gemv (see block_gemv above), it is used automatically
+//with incore=false still 2*max(nroots,blocksize)+2 vectors are kept in memory
+//@@@non-hermitean matrices
+template <typename T, typename Matrix, typename E, typename G=void (*)(NRVec<T> &)>
+void block_davidson(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, const char *eivecsfile,
+		int nroots=1,  const bool verbose=0, const double eps=LA_precision<typename LA_traits<T>::normtype>::eigensolver_eps(),
+		const bool incore=1, int maxit=100, const int maxkrylov = 500,
+		G initguess=NULL, const typename LA_traits<T>::normtype *target=NULL, const char trans='n', int blocksize=0)
+{
+typedef typename LA_traits<T>::normtype normtype;
+if(trans!='n' && trans!='N' && trans!='t' && trans!='T' && trans!='c' && trans!='C') laerror("illegal trans in block_davidson");
+if(!bigmat.issymmetric()) laerror("block_davidson is not implemented for non-hermitean matrices yet");
+const int n=bigmat.nrows();
+if ( n!= (int)bigmat.ncols()) laerror("non-square matrix in block_davidson");
+if(eivals.size()<nroots) laerror("too small eivals dimension in block_davidson");
+const int maxk=std::min(maxkrylov,n); //maximum dimension of the subspace
+if(nroots<1 || nroots>maxk) laerror("illegal number of roots in block_davidson");
+if(blocksize<=0) blocksize=nroots;
+if(blocksize>maxk) blocksize=maxk;
+const int nstart=std::max(nroots,blocksize); //number of start vectors
+const int nkeep=std::max(nroots,std::min(nroots+blocksize,maxk-blocksize)); //dimension of the subspace after a restart
+
+krylovvectors<T> v(maxk,incore),av(maxk,incore); //orthonormal basis of the subspace and its products with the matrix
+NRVec<NRVec<T> > x(nstart),y(nstart); //new vectors and their products
+NRVec<T> vec1,vec2(n);
+NRMat<T> smallH(maxk,maxk),smallV,smallM;
+if(target) {smallM.resize(maxk,maxk); smallM=0;} //(Av_i,Av_j), for the residual norms of all Ritz vectors
+NRVec<normtype> r(maxk),nrm(nstart);
+NRVec<int> root(nstart); //root to which x[i] belongs
+NRVec<int> stamp(nroots); //generation of the subspace in which the root was found converged, -1 if not converged
+stamp= -1;
+smallH=0;
+
+//start vectors, orthonormalized at once so that linearly dependent ones can be replaced
+{
+const T *diagonal=NULL;
+bool indexed=true;
+int nguess=0;
+normtype lastkey=0;
+int lastj= -1;
+for(int m=0; m<nstart; )
+	{
+	x[m].resize(n);
+	if(hasguess(initguess) && indexed && nguess<nstart) indexed=callguess(initguess,x[m],nguess++,0);
+	else
+		{
+		//unit vector at the next lowest diagonal element
+		if(!diagonal) diagonal = bigmat.diagonalof(vec2,false,true);
+		int j= -1;
+		normtype t=0;
+		for(int i=0; i<n; ++i)
+			{
+			normtype key=LA_traits<T>::realpart(diagonal[i]);
+			if(target) key=std::abs(key - *target);
+			if(lastj>=0 && (key<lastkey || (key==lastkey && i<=lastj))) continue; //used already
+			if(j<0 || key<t) {t=key; j=i;}
+			}
+		if(j<0) laerror("cannot find linearly independent start vectors in block_davidson");
+		x[m].clear();
+		x[m][j]=1;
+		lastkey=t;
+		lastj=j;
+		}
+	const normtype t0=x[m].norm();
+	for(int pass=0; pass<2; ++pass) for(int l=0; l<m; ++l)
+		{
+		T ab=x[l]*x[m];
+		x[m].axpy(-ab,x[l]);
+		}
+	const normtype t=x[m].norm();
+	if(t<=t0*1000*std::numeric_limits<normtype>::epsilon()) continue; //linearly dependent on the previous ones
+	x[m] *= 1/t;
+	++m;
+	}
+}
+
+int k=0; //dimension of the subspace
+int nc=nstart; //number of new vectors in x
+int gen=0; //generation of the subspace, incremented when it is extended
+int it;
+for(it=0; it<=maxit; ++it)
+{
+//orthonormalize the new vectors to the subspace and to each other (Gram-Schmidt, repeated if the norm dropped much), linearly dependent ones are dropped
+for(int pass=0; pass<3; ++pass)
+	{
+	bool again=false;
+	for(int i=0; i<nc; ++i) nrm[i]=x[i].norm();
+	for(int j=0; j<k; ++j)
+		{
+		const NRVec<T> &vj=v.get(j,vec2);
+		for(int i=0; i<nc; ++i)
+			{
+			T ab=vj*x[i]; //for complex the first one gets conjugated
+			x[i].axpy(-ab,vj);
+			}
+		}
+	int nnew=0;
+	for(int i=0; i<nc; ++i)
+		{
+		for(int l=0; l<nnew; ++l)
+			{
+			T ab=x[l]*x[i];
+			x[i].axpy(-ab,x[l]);
+			}
+		normtype t=x[i].norm();
+		if(t<=nrm[i]*1000*std::numeric_limits<normtype>::epsilon()) continue;
+		if(t<0.7*nrm[i]) again=true;
+		x[i] *= 1/t;
+		if(i>nnew) x[nnew].swap(x[i]);
+		++nnew;
+		}
+	nc=nnew;
+	if(!again) break;
+	}
+if(nc==0)
+	{
+	std::cout<<"Block Davidson: warning: all correction vectors vanished in the orthogonalization\n";
+	std::cout.flush();
+	goto converged;
+	}
+
+//products with the matrix
+{
+const bool blockproduct=block_gemv(bigmat,&y[0],trans,&x[0],nc,0);
+if(verbose && it==0) {std::cout <<"Block Davidson: "<<(blockproduct?"block gemv of the matrix class":"repeated gemv")<<" is used\n"; std::cout.flush();}
+}
+
+//extend the subspace and its matrix
+for(int j=0; j<k; ++j)
+	{
+	const NRVec<T> &vj=v.get(j,vec2);
+	for(int i=0; i<nc; ++i)
+		{
+		smallH(j,k+i) = vj*y[i];
+		smallH(k+i,j) = LA_traits<T>::conjugate(smallH(j,k+i));
+		}
+	}
+for(int i=0; i<nc; ++i) for(int l=0; l<=i; ++l)
+	{
+	smallH(k+l,k+i) = x[l]*y[i];
+	smallH(k+i,k+l) = LA_traits<T>::conjugate(smallH(k+l,k+i));
+	}
+if(target)
+	{
+	for(int j=0; j<k; ++j)
+		{
+		const NRVec<T> &avj=av.get(j,vec2);
+		for(int i=0; i<nc; ++i)
+			{
+			smallM(j,k+i) = avj*y[i];
+			smallM(k+i,j) = LA_traits<T>::conjugate(smallM(j,k+i));
+			}
+		}
+	for(int i=0; i<nc; ++i) for(int l=0; l<=i; ++l)
+		{
+		smallM(k+l,k+i) = y[l]*y[i];
+		smallM(k+i,k+l) = LA_traits<T>::conjugate(smallM(k+l,k+i));
+		}
+	}
+for(int i=0; i<nc; ++i)
+	{
+	v.put(x[i],k+i);
+	av.put(y[i],k+i);
+	}
+k+=nc;
+++gen;
+
+smallV=smallH;
+diagonalize(smallV,r,1,1,k); //ascending order
+if(target)
+	{
+	//resort the eigenpairs by |(A-target) x|^2 = (lambda-target)^2 + |A x - lambda x|^2 rather than by |lambda-target|:
+	//Ritz values inside the spectrum can be spurious (far from any eigenvalue, with a large residual) and would be chosen instead of eigenvalues;
+	//the residual norms of all Ritz vectors come cheaply from the subspace matrix of A^2, accurately enough for this purpose
+	const NRMat<T> c=smallV.submatrix(0,k-1,0,k-1);
+	const NRMat<T> mc=smallM.submatrix(0,k-1,0,k-1)*c;
+	NRVec<normtype> key(k);
+	for(int i=0; i<k; ++i)
+		{
+		T t=0;
+		for(int j=0; j<k; ++j) t+= LA_traits<T>::conjugate(c(j,i))*mc(j,i);
+		key[i] = LA_traits<T>::realpart(t) - 2* *target*r[i] + *target * *target;
+		}
+	NRPerm<int> p(k);
+	key.sort(0,p);
+
+	NRVec<normtype> rp(maxk);
+	NRMat<T> smallVp(maxk,maxk);
+	for(int i=0; i<k; ++i)
+		{
+		rp[i]= r[p[i+1]-1];
+		for(int j=0; j<k; ++j) smallVp(j,i) = smallV(j,p[i+1]-1);
+		}
+	r = rp;
+	smallV = smallVp;
+	}
+
+//residual vectors A x - lambda x of up to blocksize roots: of the lowest ones which are not converged, and when there are none,
+//of those which converged in a smaller subspace and have to be verified in the present one
+for(;;)
+	{
+	nc=0;
+	for(int i=0; i<nroots && nc<blocksize; ++i) if(stamp[i]<0) root[nc++]=i;
+	if(nc==0) for(int i=0; i<nroots && nc<blocksize; ++i) if(stamp[i]!=gen) root[nc++]=i;
+	if(nc==0) goto converged;
+	for(int a=0; a<nc; ++a)
+		{
+		x[a].resize(n); //detaches from the stored vector
+		x[a].clear();
+		}
+	for(int j=0; j<k; ++j)
+		{
+		{
+		const NRVec<T> &vj=v.get(j,vec2);
+		for(int a=0; a<nc; ++a) x[a].axpy(-r[root[a]]*smallV(j,root[a]),vj);
+		}
+		const NRVec<T> &avj=av.get(j,vec2);
+		for(int a=0; a<nc; ++a) x[a].axpy(smallV(j,root[a]),avj);
+		}
+	int m=0;
+	for(int a=0; a<nc; ++a)
+		{
+		const normtype t=x[a].norm();
+		if(verbose) std::cout <<"Block Davidson: iter="<<it <<" dim="<<k<<" root="<<root[a]<<" eigenvalue="<<r[root[a]]<<" residual="<<t<<"\n";
+		if(t<eps) stamp[root[a]]=gen;
+		else
+			{
+			stamp[root[a]]= -1;
+			if(a>m) x[m].swap(x[a]);
+			root[m++]=root[a];
+			}
+		}
+	if(verbose) std::cout.flush();
+	nc=m;
+	if(nc) break;
+	}
+
+if(k+nc>maxk && k>nkeep && k<n) //restart from the Ritz vectors of the lowest roots (the residuals stay valid)
+	{
+	v.transform(smallV,k,nkeep,vec1,vec2);
+	av.transform(smallV,k,nkeep,vec1,vec2);
+	smallH=0;
+	for(int i=0; i<nkeep; ++i) smallH(i,i)=r[i];
+	if(target)
+		{
+		const NRMat<T> c=smallV.submatrix(0,k-1,0,nkeep-1);
+		const NRMat<T> m=c.transpose(true)*(smallM.submatrix(0,k-1,0,k-1)*c);
+		smallM=0;
+		smallM.storesubmatrix(0,0,m);
+		}
+	k=nkeep;
+	if(verbose) {std::cout <<"Block Davidson: restart with dim="<<k<<"\n"; std::cout.flush();}
+	}
+if(k+nc>maxk) nc=maxk-k;
+if(nc==0)
+	{
+	if(k<n) laerror("maxkrylov too small in block_davidson");
+	std::cout<<"Block Davidson: warning: the subspace is the whole space and the residuals are not below eps\n";
+	std::cout.flush();
+	goto converged;
+	}
+
+//correction vectors by the diagonal preconditioner
+{
+const T *diagonal = bigmat.diagonalof(vec2,false,true);
+for(int a=0; a<nc; ++a)
+	{
+	NRVec<T> &xa=x[a];
+	xa.copyonwrite();
+	const normtype eival=r[root[a]];
+	for(int i=0; i<n; ++i)
+		{
+		normtype denom = LA_traits<T>::realpart(diagonal[i]) - eival;
+		denom = denom<0?-std::max((normtype)0.1,std::abs(denom)):std::max((normtype)0.1,std::abs(denom));
+		xa[i] /= denom;
+		}
+	}
+}
+}
+laerror("no convergence in block_davidson");
+
+converged:
+if(verbose) {std::cout << "Block Davidson converged in "<<it<<" iterations.\n"; std::cout.flush();}
+AuxStorage<typename LA_traits<T>::elementtype> *ev=NULL;
+if(eivecsfile) ev = new AuxStorage<typename LA_traits<T>::elementtype>(eivecsfile);
+vec1.resize(n);
+for(int i=0; i<nroots; ++i)
+	{
+	eivals[i]=r[i];
+	if(eivecs || eivecsfile)
+		{
+		vec1.clear();
+		for(int j=0; j<k; ++j) vec1.axpy(smallV(j,i),v.get(j,vec2));
+		vec1.normalize();
+		if(eivecs) eivecs[i]|=vec1;
+		if(eivecsfile) ev->put(vec1,i);
+		}
+	}
+if(eivecsfile) delete ev;
+} //block_davidson
 
 
 //reconstruction of explicit dense matrix from the implicit one (useful for debugging)
