@@ -11,6 +11,8 @@ complex hermitian matrix, or right (optionally left) eigenpairs of a real non-sy
 \item \code{block_davidson()} (\header{davidson.h}): the block variant for the same kinds of matrices, adding several
 vectors to the subspace per iteration, with a restart for several roots and a residual criterion;
 \item \code{lanczos()} (\header{lanczos.h}): a few lowest (or closest to a target) eigenpairs of a large hermitian matrix;
+\item \code{block_lanczos()} (\header{lanczos.h}): the block variant with full orthogonalization and thick restart, which
+finds also degenerate eigenvalues;
 \item \code{conjgrad()} (\header{conjgrad.h}) and \code{gmres()} (\header{gmres.h}): solution of large linear systems $Ax=b$,
 or of the normal equations $A\Tr Ax=A\Tr b$ for rectangular $A$ (least squares);
 \item the class \code{DIIS} (\header{diis.h}): Pulay's DIIS convergence acceleration of a general fixed-point iteration;
@@ -65,6 +67,7 @@ the caller with the right size. With $\beta=0$ the previous contents of \code{r}
 \code{davidson} & yes & \code{divide=false} & \code{trans} (default \code{'n'}), $\beta=0$ \\
 \code{block_davidson} & yes & \code{divide=false} & \code{trans}, $\beta=0$; optionally the block \code{gemv} (sec.~\ref{sec:iterative:blockdavidson}) \\
 \code{lanczos} & yes (must be true) & \code{divide=false}, only without \code{initguess} & \code{trans} (default \code{'n'}), $\beta=0$ and $\beta=1$ \\
+\code{block_lanczos} & yes (must be true) & \code{divide=false}, only for start vectors not given by \code{initguess} & \code{trans}, $\beta=0$; optionally the block \code{gemv} \\
 \code{conjgrad} & -- & \code{divide=true}, if \code{precondition} & \code{'n'}; \code{'t'} (\code{'c'} for complex \code{T}) if \code{doguess} or non-square \\
 \code{gmres} & -- & \code{divide=true}, if \code{precondition} & \code{'n'}; \code{'t'} (\code{'c'} for complex \code{T}) if \code{doguess} or non-square \\
 \code{explicit_matrix} & -- & -- & \code{'n'}, $\beta=0$ \\
@@ -95,7 +98,7 @@ disk space is released when the process ends.
 \code{eivals}, so that the eigenvalue vector can be real or complex independently of \code{T}. A literal \code{NULL} passed for one of the pointer parameters depending on \code{T} (\code{eivecs},
 \code{initguess}, \code{target}) makes the deduction fail; either cast it (\code{(NRVec<double> *)NULL}, as in t.cc) or give
 \code{T} explicitly: \code{davidson<double>(a,e,NULL,NULL,2)} (verified). Arguments left at their default values are not a
-problem. In \code{block_davidson} the type \code{G} of \code{initguess} is one more deduced template argument, so that
+problem. In \code{block_davidson} and \code{block_lanczos} the type \code{G} of \code{initguess} is one more deduced template argument, so that
 \code{T} is deduced from \code{eivecs} only and a literal \code{NULL} for \code{initguess} is accepted.
 
 %-----------------------------------------------------------------------------------------------------------------------------
@@ -419,6 +422,82 @@ the method fails with \code{laerror} when more than \code{maxit} iterations are 
 \code{maxkrylov} (the effective limit is $\min(\mathtt{maxit},\mathtt{maxkrylov}-1)$ iterations).
 
 %-----------------------------------------------------------------------------------------------------------------------------
+\section{Block Lanczos diagonalization}\label{sec:iterative:blocklanczos}
+
+\laheader{lanczos.h}
+
+\begin{lareference}
+\lafunc{template <typename T, typename Matrix, typename E, typename G=void (*)(NRVec<T> &)> void block_lanczos(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, const char *eivecsfile, int nroots=1, const bool verbose=0, const double eps=LA_precision<normtype>::eigensolver_eps(), const bool incore=1, int maxit=100, const int maxkrylov = 200, G initguess=NULL, const typename LA_traits<T>::normtype *target=NULL, const char trans='n', int blocksize=0)}{
+Block Lanczos method \cite{iterative:golub1977} with full orthogonalization and thick restart \cite{iterative:wu2000} for the
+\code{nroots} lowest (or closest to \code{*target}) eigenvalues of a real symmetric or complex hermitian matrix
+(\code{laerror} if \code{bigmat.issymmetric()} is false). The argument list is that of \code{block_davidson}, and the
+arguments have the same meaning (start vectors, guess, block \code{gemv}, \code{trans}, \code{eivecsfile}); the differences
+are described below.}
+\end{lareference}
+
+\paragraph{Algorithm.} In each iteration a block $Z$ of up to \code{blocksize} orthonormal vectors (0 means \code{nroots};
+the start vectors in the first iteration) joins the orthonormal basis $V$ and is multiplied by the matrix. The products are
+orthogonalized by Gram-Schmidt to the whole basis (repeated while the norm of a vector drops below 0.7), and the
+coefficients are the new columns of the subspace matrix $H=V^\dagger AV$, so that no scalar products are computed for it. What
+remains of the products is orthonormalized and becomes the next block, with the coefficients forming the coupling matrix
+$C$:
+\[ AV=VH+ZC. \]
+A product which does not leave the subspace gives no new vector, and the block becomes smaller. The eigenproblem of $H$ is
+solved by \code{diagonalize} in each iteration, and for a Ritz vector $x=Vs$ the residual norm is
+$|Ax-\lambda x|=|Cs|$, obtained without any work on the vectors. If the subspace becomes invariant before it contains
+\code{nroots} vectors, an arbitrary (random) vector orthogonal to it is added, as in \code{lanczos}.
+
+\paragraph{Differences from \code{lanczos}, \code{block_davidson} and \code{davidson}.}
+\begin{itemize}
+\item There is no \code{ghosts} argument; \code{blocksize} is in its place in the argument list (a call of \code{lanczos}
+which gives \code{ghosts} must be adapted). The orthogonalization to all vectors, which \code{lanczos} does with
+\code{ghosts=2}, is always done, so that no spurious copies of eigenvalues arise. With \code{blocksize=1} and no restart the
+method needed in the tests exactly as many products as \code{lanczos} with \code{ghosts=2}.
+\item Eigenvalues with multiplicity up to the block size are found. A one-vector method finds each multiple eigenvalue once:
+in a test with all eigenvalues doubly degenerate \code{blocksize=1} returned every second one of the wanted roots, each a
+true eigenvalue with a small residual, \code{blocksize=2} all of them.
+\item \code{eps} is the threshold for the residual norms $|Cs|$ of all \code{nroots} roots, as in \code{lanczos} and
+\code{block_davidson}.
+\item \code{maxkrylov}: when the subspace is full, the method restarts from the Ritz vectors of the
+$\mathtt{nroots}+\mathtt{blocksize}$ best roots (at least \code{nroots}), keeping the next block; the relation above then
+holds with $H$ diagonal and $C$ transformed, and nothing is recomputed. The default is only 200, since the restart costs
+few additional products while the dense eigenproblem of $H$ in each iteration grows with the third power of the dimension
+(see the measurements below).
+\item No preconditioner is used: \code{diagonalof} is called only for the default start vectors. For diagonally dominant
+matrices the Davidson methods therefore need far fewer products (below). On the other hand only one set of vectors is stored
+(with \code{incore=false} one scratch file and $2\,\mathtt{blocksize}+2$ vectors in memory), and the work on the vectors per
+product is about half of that of \code{block_davidson}.
+\item \code{target}: the Ritz pairs are ordered by $(\lambda-\tau)^2+|Cs|^2=|(A-\tau)x|^2$ as in \code{block_davidson}. A
+Lanczos method converges to the ends of the spectrum first, however: in a test, five eigenvalues in the middle of the spectrum
+of a matrix of dimension 400 converged only when the subspace was the whole space, and not at all with restarts. Use
+\code{block_davidson} for a target inside the spectrum.
+\end{itemize}
+
+\paragraph{Measurements.} Sparse symmetric matrix of dimension 200000 with the diagonal $\sqrt{i}$, six lowest roots,
+residual norms $2\cdot10^{-7}$, one thread:
+\begin{center}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+ & \code{maxkrylov} & products & time (s) \\
+\midrule
+\code{lanczos}, \code{ghosts=1} & 1000 & 673 & 62.8 \\
+\code{lanczos}, \code{ghosts=2} & 1000 & 336 & 20.3 \\
+\code{block_lanczos}, \code{blocksize=1} & 500 & 336 & 34.5 \\
+\code{block_lanczos}, \code{blocksize=1} & 200 & 348 & 19.8 \\
+\code{block_lanczos}, \code{blocksize=1} & 100 & 368 & 13.3 \\
+\code{block_lanczos}, \code{blocksize=1} & 50 & 411 & 10.3 \\
+\code{block_lanczos}, \code{blocksize=2} & 100 & 578 & 22.3 \\
+\code{block_lanczos}, \code{blocksize=6} & 100 & 942 & 43.8 \\
+\code{block_davidson}, \code{blocksize=1} & 500 & 29 & 0.8 \\
+\bottomrule
+\end{tabular}
+\end{center}
+With the limit of 500 no restart occurred, and the time is then dominated by the dense eigenproblems; with a moderate
+limit the routine is the fastest of the Lanczos variants. A larger block needs more products, as in \code{block_davidson}; it pays off for
+degenerate eigenvalues and when the block product is cheaper than separate products. The last line shows what the diagonal
+preconditioner is worth for this matrix.
+
+%-----------------------------------------------------------------------------------------------------------------------------
 \section{Conjugate gradients}\label{sec:iterative:conjgrad}
 
 \laheader{conjgrad.h}
@@ -613,6 +692,7 @@ std::cout << "eigenvalues "<<e;
 davidson(h,e,v,NULL,nroots,false,1e-8,false);      //vectors in scratch files
 lanczos(h,e,v,NULL,nroots,false,1e-10);            //the same by Lanczos
 block_davidson(h,e,v,NULL,nroots,false,1e-8);      //block Davidson, residual norms below 1e-8
+block_lanczos(h,e,v,NULL,nroots,false,1e-8,true,1000); //block Lanczos, up to 1000 iterations
 NRMat<double> hd = explicit_matrix<double>(h);     //for checking by dense diagonalization
 delete[] v;
 }
@@ -658,9 +738,13 @@ corrupts the stored Krylov vectors (sec.~\ref{sec:iterative:matrix}).
 \item The Davidson threshold \code{eps} bounds the last expansion coefficient, the Lanczos one the change of the eigenvalues,
 the CG one the norm of the search direction (absolute) and the GMRES one the residual relative to the initial one.
 \item \code{davidson} with several roots fails if \code{maxkrylov} is reached after the first root has converged; \code{lanczos}
-has no restart at all. \code{block_davidson} restarts with any number of roots.
+has no restart at all. \code{block_davidson} and \code{block_lanczos} restart with any number of roots.
 \item \code{eps} of \code{block_davidson} is a threshold for the residual norm, not the criterion of \code{davidson}: after
 changing the name of the routine in a call the threshold should be reconsidered.
+\item The fourteenth argument is \code{ghosts} in \code{lanczos} and \code{blocksize} in \code{block_lanczos} and
+\code{block_davidson}.
+\item \code{block_lanczos} with a \code{target} inside the spectrum converges only if no restart is needed
+(sec.~\ref{sec:iterative:blocklanczos}).
 \item With \code{target} the last roots returned by \code{block_davidson} need not be the closest ones
 (sec.~\ref{sec:iterative:blockdavidson}); ask for a few more roots.
 \item For a real non-symmetric matrix and a real \code{eivals}, \code{davidson} skips complex eigenvalues without converging

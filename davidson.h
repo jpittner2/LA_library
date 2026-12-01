@@ -453,6 +453,56 @@ s=snew;
 }
 
 
+//start vectors of the block methods, orthonormalized at once so that linearly dependent ones can be replaced:
+//from the guess (an indexed one gives all of them, a simple one the first), the rest are unit vectors at the lowest diagonal
+//elements (at the ones closest to the target); vec2 is a work vector of the dimension of the matrix
+template<typename T, typename Matrix, typename G>
+void block_startvectors(const Matrix &bigmat, NRVec<NRVec<T> > &x, const int nstart, G &initguess, const typename LA_traits<T>::normtype *target, NRVec<T> &vec2)
+{
+typedef typename LA_traits<T>::normtype normtype;
+const int n=bigmat.nrows();
+const T *diagonal=NULL;
+bool indexed=true;
+int nguess=0;
+normtype lastkey=0;
+int lastj= -1;
+for(int m=0; m<nstart; )
+	{
+	x[m].resize(n);
+	if(hasguess(initguess) && indexed && nguess<nstart) indexed=callguess(initguess,x[m],nguess++,0);
+	else
+		{
+		//unit vector at the next lowest diagonal element
+		if(!diagonal) diagonal = bigmat.diagonalof(vec2,false,true);
+		int j= -1;
+		normtype t=0;
+		for(int i=0; i<n; ++i)
+			{
+			normtype key=LA_traits<T>::realpart(diagonal[i]);
+			if(target) key=std::abs(key - *target);
+			if(lastj>=0 && (key<lastkey || (key==lastkey && i<=lastj))) continue; //used already
+			if(j<0 || key<t) {t=key; j=i;}
+			}
+		if(j<0) laerror("cannot find linearly independent start vectors of the block method");
+		x[m].clear();
+		x[m][j]=1;
+		lastkey=t;
+		lastj=j;
+		}
+	const normtype t0=x[m].norm();
+	for(int pass=0; pass<2; ++pass) for(int l=0; l<m; ++l)
+		{
+		T ab=x[l]*x[m];
+		x[m].axpy(-ab,x[l]);
+		}
+	const normtype t=x[m].norm();
+	if(t<=t0*10*std::numeric_limits<normtype>::epsilon()) continue; //linearly dependent on the previous ones
+	x[m] *= 1/t;
+	++m;
+	}
+}
+
+
 //Block Davidson diagonalization of a real symmetric or complex hermitean matrix, or of a non-symmetric (non-hermitean) one
 //(right eigenvectors, left ones by trans). The type E of eivals selects what is returned for a non-symmetric matrix:
 //complex E with real T = all eigenvalues ordered by the real part, a complex pair a+-ib as two roots with the eigenvector u+-iv
@@ -505,48 +555,7 @@ NRVec<int> stamp(maxk); //generation of the subspace in which the root was found
 stamp= -1;
 smallH=0;
 
-//start vectors, orthonormalized at once so that linearly dependent ones can be replaced
-{
-const T *diagonal=NULL;
-bool indexed=true;
-int nguess=0;
-normtype lastkey=0;
-int lastj= -1;
-for(int m=0; m<nstart; )
-	{
-	x[m].resize(n);
-	if(hasguess(initguess) && indexed && nguess<nstart) indexed=callguess(initguess,x[m],nguess++,0);
-	else
-		{
-		//unit vector at the next lowest diagonal element
-		if(!diagonal) diagonal = bigmat.diagonalof(vec2,false,true);
-		int j= -1;
-		normtype t=0;
-		for(int i=0; i<n; ++i)
-			{
-			normtype key=LA_traits<T>::realpart(diagonal[i]);
-			if(target) key=std::abs(key - *target);
-			if(lastj>=0 && (key<lastkey || (key==lastkey && i<=lastj))) continue; //used already
-			if(j<0 || key<t) {t=key; j=i;}
-			}
-		if(j<0) laerror("cannot find linearly independent start vectors in block_davidson");
-		x[m].clear();
-		x[m][j]=1;
-		lastkey=t;
-		lastj=j;
-		}
-	const normtype t0=x[m].norm();
-	for(int pass=0; pass<2; ++pass) for(int l=0; l<m; ++l)
-		{
-		T ab=x[l]*x[m];
-		x[m].axpy(-ab,x[l]);
-		}
-	const normtype t=x[m].norm();
-	if(t<=t0*10*std::numeric_limits<normtype>::epsilon()) continue; //linearly dependent on the previous ones
-	x[m] *= 1/t;
-	++m;
-	}
-}
+block_startvectors(bigmat,x,nstart,initguess,target,vec2);
 
 int k=0; //dimension of the subspace
 int nc=nstart; //number of new vectors in x

@@ -23,10 +23,11 @@
 #include "sparsemat.h"
 #include "nonclass.h"
 #include "auxstorage.h"
+#include "davidson.h"
 
 //TODO:
 //@@@implement restart when Krylov space is exceeded
-//@@@implement inital guess of more than 1 vector (also in davidson) and block version of the methods
+//@@@implement inital guess of more than 1 vector (also in davidson); see block_lanczos and block_davidson
 
 namespace LA {
 
@@ -272,6 +273,225 @@ else  {delete s0;}
 
 if(flag) laerror("no convergence in lanczos");
 }
+
+//Block Lanczos diagonalization of a real symmetric or complex hermitean matrix, with full orthogonalization and thick restart
+//(see the manual for the algorithm and references). The argument list is that of block_davidson().
+//In each iteration the block z of up to blocksize vectors (default 0 = nroots) is added to the orthonormal basis and multiplied by
+//the matrix; the products are orthogonalized to the whole basis, the coefficients being the new columns of the subspace matrix,
+//and what remains is the next block: A V = V H + Z C with the coupling matrix C. No diagonal preconditioner is used
+//(diagonalof() is needed only for the default start vectors), and only one set of vectors is stored.
+//eps: threshold for the residual norms |A x - lambda x| = |C s| of the Ritz vectors x = V s, obtained without work on the vectors
+//maxit: maximum number of iterations, each needs up to blocksize products of the matrix with a vector
+//maxkrylov: when it is reached, the method restarts from the Ritz vectors of the nroots+blocksize best roots, keeping the next block;
+//the restart costs few additional products, while the dense eigenproblem of the subspace matrix, solved in each iteration, grows
+//with the third power of the dimension: therefore the default is only 200
+//target: the roots are chosen and ordered by |(A-target) x|^2 = (lambda-target)^2 + |A x - lambda x|^2
+//initguess, trans, the block gemv of the matrix class: as in block_davidson
+//there is no ghosts argument as in lanczos(): the full orthogonalization leaves no spurious copies of eigenvalues, and
+//eigenvalues with multiplicity up to the block size are found
+//with incore=false still 2*blocksize+2 vectors are kept in memory
+template <typename T, typename Matrix, typename E, typename G=void (*)(NRVec<T> &)>
+void block_lanczos(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, const char *eivecsfile,
+		int nroots=1,  const bool verbose=0, const double eps=LA_precision<typename LA_traits<T>::normtype>::eigensolver_eps(),
+		const bool incore=1, int maxit=100, const int maxkrylov = 200,
+		G initguess=NULL, const typename LA_traits<T>::normtype *target=NULL, const char trans='n', int blocksize=0)
+{
+typedef typename LA_traits<T>::normtype normtype;
+if(!bigmat.issymmetric()) laerror("block_lanczos only for hermitean matrices");
+if(trans!='n' && trans!='N' && trans!='t' && trans!='T' && trans!='c' && trans!='C') laerror("illegal trans in block_lanczos");
+const int n=bigmat.nrows();
+if ( n!= (int)bigmat.ncols()) laerror("non-square matrix in block_lanczos");
+if(eivals.size()<nroots) laerror("too small eivals dimension in block_lanczos");
+const int maxk=std::min(maxkrylov,n); //maximum dimension of the subspace
+if(nroots<1 || nroots>maxk) laerror("illegal number of roots in block_lanczos");
+if(blocksize<=0) blocksize=nroots;
+if(blocksize>maxk) blocksize=maxk;
+const int nkeep=std::max(nroots,std::min(nroots+blocksize,maxk-blocksize)); //dimension of the subspace after a restart
+
+krylovvectors<T> v(maxk,incore); //orthonormal basis of the subspace
+NRVec<NRVec<T> > z(blocksize),w(blocksize); //the next block and its products
+NRVec<T> vec1,vec2(n);
+NRMat<T> smallH(maxk,maxk),smallV,c(blocksize,maxk),b(blocksize,blocksize);
+NRVec<normtype> r(maxk),res(maxk),nrm(blocksize),nrm0(blocksize),scale(blocksize);
+NRVec<int> alive(blocksize);
+smallH=0;
+c.clear();
+
+block_startvectors(bigmat,z,blocksize,initguess,target,vec2);
+
+int k=0; //dimension of the subspace
+int nz=blocksize; //number of vectors in the next block
+int it;
+for(it=0; it<=maxit; ++it)
+{
+if(k+nz>maxk) //restart from the Ritz vectors of the best roots: A Y = Y diag(lambda) + Z (C S)
+	{
+	if(k<=nkeep || nkeep+nz>maxk) laerror("maxkrylov too small in block_lanczos");
+	v.transform(smallV,k,nkeep,vec1,vec2);
+	NRMat<T> cnew(blocksize,maxk);
+	cnew.clear();
+	for(int l=0; l<nz; ++l) for(int i=0; i<nkeep; ++i)
+		{
+		T t=0;
+		for(int j=0; j<k; ++j) t+= c(l,j)*smallV(j,i);
+		cnew(l,i)=t;
+		}
+	c=cnew;
+	smallH=0;
+	for(int i=0; i<nkeep; ++i) smallH(i,i)=r[i];
+	k=nkeep;
+	if(verbose) {std::cout <<"Block Lanczos: restart with dim="<<k<<"\n"; std::cout.flush();}
+	}
+
+//products of the block with the matrix, the block joins the basis
+{
+const bool blockproduct=block_gemv(bigmat,&w[0],trans,&z[0],nz,0);
+if(verbose && it==0) {std::cout <<"Block Lanczos: "<<(blockproduct?"block gemv of the matrix class":"repeated gemv")<<" is used\n"; std::cout.flush();}
+}
+for(int i=0; i<nz; ++i) v.put(z[i],k+i);
+const int k0=k;
+k+=nz;
+
+//Orthogonalization of the products to the whole basis (Gram-Schmidt, repeated if the norm dropped much) and to each other.
+//The true remainder of the product i is kept as scale[i]*w[i] + sum_l b(l,i) w[l], so that the coefficients of the later passes,
+//which act on normalized vectors, can be accumulated; a product which does not leave the subspace is dropped (alive[i]=0)
+for(int i=0; i<nz; ++i)
+	{
+	scale[i]=1;
+	alive[i]=1;
+	nrm0[i]=w[i].norm();
+	}
+b=0;
+for(int pass=0; pass<3; ++pass)
+	{
+	bool again=false;
+	for(int i=0; i<nz; ++i) if(alive[i]) nrm[i]=w[i].norm();
+	for(int j=0; j<k; ++j)
+		{
+		const NRVec<T> &vj=v.get(j,vec2);
+		for(int i=0; i<nz; ++i) if(alive[i])
+			{
+			T h=vj*w[i]; //for complex the first one gets conjugated
+			w[i].axpy(-h,vj);
+			smallH(j,k0+i) += scale[i]*h;
+			}
+		}
+	for(int i=0; i<nz; ++i) if(alive[i])
+		{
+		for(int l=0; l<i; ++l) if(alive[l])
+			{
+			T h=w[l]*w[i];
+			w[i].axpy(-h,w[l]);
+			b(l,i) += scale[i]*h;
+			}
+		const normtype t=w[i].norm();
+		if(scale[i]*t<=nrm0[i]*10*std::numeric_limits<normtype>::epsilon()) {alive[i]=0; continue;}
+		if(t<0.7*nrm[i]) again=true;
+		w[i] *= 1/t;
+		scale[i] *= t;
+		}
+	if(!again) break;
+	}
+for(int i=0; i<nz; ++i) for(int j=0; j<k0+i; ++j) smallH(k0+i,j) = LA_traits<T>::conjugate(smallH(j,k0+i)); //the matrix is hermitean
+
+//the next block and its coupling to the basis
+c.clear();
+{
+int m=0;
+for(int i=0; i<nz; ++i) if(alive[i])
+	{
+	c(m,k0+i)=scale[i];
+	for(int l=i+1; l<nz; ++l) c(m,k0+l)=b(i,l);
+	z[m].swap(w[i]);
+	++m;
+	}
+nz=m;
+}
+
+//Ritz pairs and their residual norms
+smallV=smallH;
+diagonalize(smallV,r,1,1,k); //ascending order
+for(int i=0; i<k; ++i)
+	{
+	normtype t=0;
+	for(int l=0; l<nz; ++l)
+		{
+		T u=0;
+		for(int j=k0; j<k; ++j) u+= c(l,j)*smallV(j,i);
+		t+= LA_traits<T>::sqrabs(u);
+		}
+	res[i]=std::sqrt(t);
+	}
+if(target)
+	{
+	//resort the eigenpairs by |(A-target) x|^2 = (lambda-target)^2 + |A x - lambda x|^2 rather than by |lambda-target|:
+	//Ritz values inside the spectrum can be spurious (far from any eigenvalue, with a large residual) and would be chosen instead of eigenvalues
+	NRVec<normtype> key(k);
+	for(int i=0; i<k; ++i) key[i] = (r[i] - *target)*(r[i] - *target) + res[i]*res[i];
+	NRPerm<int> p(k);
+	key.sort(0,p);
+
+	NRVec<normtype> rp(maxk),resp(maxk);
+	NRMat<T> smallVp(maxk,maxk);
+	for(int i=0; i<k; ++i)
+		{
+		rp[i]= r[p[i+1]-1];
+		resp[i]= res[p[i+1]-1];
+		for(int j=0; j<k; ++j) smallVp(j,i) = smallV(j,p[i+1]-1);
+		}
+	r = rp;
+	res = resp;
+	smallV = smallVp;
+	}
+if(verbose)
+	{
+	for(int i=0; i<std::min(k,nroots); ++i) std::cout <<"Block Lanczos: iter="<<it <<" dim="<<k<<" root="<<i<<" eigenvalue="<<r[i]<<" residual="<<res[i]<<"\n";
+	std::cout.flush();
+	}
+if(k>=nroots)
+	{
+	bool conv=true;
+	for(int i=0; i<nroots; ++i) if(!(res[i]<eps)) conv=false;
+	if(conv) goto converged;
+	}
+
+if(nz==0) //the subspace is invariant: continue with an arbitrary vector orthogonal to it
+	{
+	if(k>=n) {std::cout<<"Block Lanczos: warning: the subspace is the whole space and the residuals are not below eps\n"; std::cout.flush(); goto converged;}
+	z[0].resize(n);
+	z[0].randomize(1.);
+	for(int pass=0; pass<2; ++pass) for(int j=0; j<k; ++j)
+		{
+		const NRVec<T> &vj=v.get(j,vec2);
+		T h=vj*z[0];
+		z[0].axpy(-h,vj);
+		}
+	z[0].normalize();
+	nz=1;
+	}
+}
+laerror("no convergence in block_lanczos");
+
+converged:
+if(verbose) {std::cout << "Block Lanczos converged in "<<it<<" iterations.\n"; std::cout.flush();}
+AuxStorage<typename LA_traits<T>::elementtype> *ev=NULL;
+if(eivecsfile) ev = new AuxStorage<typename LA_traits<T>::elementtype>(eivecsfile);
+vec1.resize(n);
+for(int i=0; i<nroots; ++i)
+	{
+	eivals[i]=r[i];
+	if(eivecs || eivecsfile)
+		{
+		vec1.clear();
+		for(int j=0; j<k; ++j) vec1.axpy(smallV(j,i),v.get(j,vec2));
+		vec1.normalize();
+		if(eivecs) eivecs[i]|=vec1;
+		if(eivecsfile) ev->put(vec1,i);
+		}
+	}
+if(eivecsfile) delete ev;
+} //block_lanczos
+
 
 }//namespace
 #endif

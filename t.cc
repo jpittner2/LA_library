@@ -4869,6 +4869,65 @@ for(int i=0; i<m; ++i)
 	}
 }
 
+if(0) //block_lanczos compared with dense diagonalization
+{
+int n,m,blocksize;
+cin>>n >>m >>blocksize;
+NRSMat<double> a(n);
+a.randomize(0.05);
+for(int i=0; i<n; ++i) a(i,i)= 0.5*i;
+NRVec<double> rr(n);
+{
+NRSMat<double> aa(a);
+diagonalize(aa,rr,(NRMat<double> *)NULL);
+}
+NRVec<double> r(m);
+NRVec<double> *eivecs = new NRVec<double>[m];
+block_lanczos(a,r,eivecs,NULL,m,1,1e-8,1,3000,200,NULL,(const double *)NULL,'n',blocksize);
+cout <<"Eigenvalue errors "<<r-rr.subvector(0,m-1);
+for(int i=0; i<m; ++i)
+	{
+	NRVec<double> x(n);
+	a.gemv(0.,x,'n',1.,eivecs[i]);
+	x.axpy(-r[i],eivecs[i]);
+	cout <<"root "<<i<<" residual norm "<<x.norm()<<endl;
+	}
+block_lanczos(a,r,eivecs,NULL,m,0,1e-8,0,10000,4*m+2*blocksize,NULL,(const double *)NULL,'n',blocksize);
+cout <<"Out of core, restarts: eigenvalue errors "<<r-rr.subvector(0,m-1);
+
+//doubly degenerate eigenvalues (two equal diagonal blocks) need a block of at least two vectors
+{
+const int h=n/2;
+NRSMat<double> d(2*h);
+d=0.;
+const NRSMat<double> &ca=a;
+for(int i=0; i<h; ++i) for(int j=0; j<=i; ++j) {d(i,j)=ca(i,j); d(h+i,h+j)=ca(i,j);}
+NRVec<double> dd(2*h);
+{
+NRSMat<double> tmp(d);
+diagonalize(tmp,dd,(NRMat<double> *)NULL);
+}
+for(int bs=1; bs<=2; ++bs)
+	{
+	block_lanczos(d,r,eivecs,NULL,m,0,1e-8,1,3000,200,[](NRVec<double> &v, int i){v.randomize(1.);},(const double *)NULL,'n',bs);
+	cout <<"Degenerate eigenvalues, blocksize "<<bs<<": "<<r;
+	}
+cout <<"exact: "<<dd.subvector(0,m-1);
+}
+
+//complex hermitean matrix
+NRSMat<complex<double> > h(n);
+h.randomize(0.05);
+for(int i=0; i<n; ++i) h(i,i)= 0.5*i;
+{
+NRSMat<complex<double> > hh(h);
+diagonalize(hh,rr,(NRMat<complex<double> > *)NULL);
+}
+NRVec<complex<double> > *ceivecs = new NRVec<complex<double> >[m];
+block_lanczos(h,r,ceivecs,NULL,m,0,1e-8,1,3000,200,NULL,(const double *)NULL,'n',blocksize);
+cout <<"Complex hermitean: eigenvalue errors "<<r-rr.subvector(0,m-1);
+}
+
 if(0)
 {
 NRMat<double> a;
