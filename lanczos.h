@@ -34,19 +34,22 @@ namespace LA {
 //matrix can be any class which has nrows(), ncols(), diagonalof(), issymmetric(), and gemv() available
 //does not even have to be explicitly stored - direct CI
 //therefore the whole implementation must be a template in a header
+//the eigenvalues are real, eivals can be a real or complex vector (type E); trans ('n','t','c') is passed to gemv(),
+//for a hermitean matrix 't' yields the complex conjugated eigenvectors (both as in davidson, to keep the argument lists compatible)
 //ghosts: treatment of the spurious copies of converged eigenvalues due to the loss of orthogonality of the Lanczos vectors:
 //0 none (plain Lanczos), 1 numerically multiple eigenvalues of the tridiagonal matrix are kept once (cheap),
 //2 full reorthogonalization of each new vector to all previous ones (one dot and one axpy per stored vector and iteration)
 
 
 
-template <typename T, typename Matrix>
-extern void lanczos(const Matrix &bigmat, NRVec<T> &eivals, NRVec<T> *eivecs, const char *eivecsfile, 
+template <typename T, typename Matrix, typename E>
+extern void lanczos(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, const char *eivecsfile, 
 		int nroots=1,  const bool verbose=0, const double eps=LA_precision<typename LA_traits<T>::normtype>::eigensolver_eps(),
 	 	const bool incore=1, int maxit=100, const int maxkrylov = 1000,
-		void (*initguess)(NRVec<T> &)=NULL, const typename LA_traits<T>::normtype *target=NULL, const int ghosts=1)
+		void (*initguess)(NRVec<T> &)=NULL, const typename LA_traits<T>::normtype *target=NULL, const char trans='n', const int ghosts=1)
 {
 if(!bigmat.issymmetric()) laerror("lanczos only for hermitean matrices");
+if(trans!='n' && trans!='N' && trans!='t' && trans!='T' && trans!='c' && trans!='C') laerror("illegal trans in lanczos");
 bool flag=0;
 int n=bigmat.nrows();
 if ( n!= (int)bigmat.ncols()) laerror("non-square matrix in lanczos");
@@ -88,7 +91,7 @@ NRVec<typename LA_traits<T>::normtype> alpha(maxkrylov),beta(maxkrylov-1);
 //initial step
 vec1.normalize();
 if(incore) v0[0]=vec1; else s0->put(vec1,0); 
-bigmat.gemv(0,vec2,'n',1,vec1); //avoid bigmat.operator*(vec), since that needs to allocate another n-sized vector
+bigmat.gemv(0,vec2,trans,1,vec1); //avoid bigmat.operator*(vec), since that needs to allocate another n-sized vector
 {
 T tmp=vec2*vec1;
 alpha[0]= LA_traits<T>::realpart(tmp);
@@ -138,7 +141,7 @@ for(j=1; j<maxkrylov;++j)
 	//vec2 now stores v_j
 	if(incore) v0[j]=vec2; else s0->put(vec2,j);
 	vec1 *= -beta[j-1];
-	bigmat.gemv(1,vec1,'n',1,vec2);
+	bigmat.gemv(1,vec1,trans,1,vec2);
 	{
 	T tmp=vec1*vec2;
 	alpha[j]= LA_traits<T>::realpart(tmp);

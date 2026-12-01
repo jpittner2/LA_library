@@ -4687,6 +4687,62 @@ for(int i=0; i<m; ++i)
 
 }
 
+if(0) //davidson for a non-symmetric matrix: complex pairs (complex eivals), left eigenvectors (trans), complex non-hermitean matrix
+{
+int n,m;
+cin>>n >>m;
+NRMat<double> a(n,n);
+a.randomize(0.03);
+for(int i=0; i<n; ++i) a(i,i)= 0.5*i;
+a(0,0)= -1; a(1,1)= -1; a(0,1)= 0.5; a(1,0)= -0.5; //the lowest eigenvalues are a complex pair
+{
+NRMat<double> tmp(a);
+NRVec<double> wr(n),wi(n);
+gdiagonalize(tmp,wr,wi,(NRMat<double> *)NULL,(NRMat<double> *)NULL,1,0,1);
+cout <<"Exact eigenvalues (re,im)\n";
+for(int i=0; i<m+2; ++i) cout <<wr[i]<<" "<<wi[i]<<endl;
+}
+NRVec<double> *eivecs = new NRVec<double>[m];
+NRVec<double> r(m);
+davidson(a,r,eivecs,NULL,m,0,1e-8,1,1000,300);
+cout <<"Real eivals, complex pairs are skipped "<<r;
+NRVec<complex<double> > rc(m);
+for(int t=0; t<2; ++t) //right and left eigenvectors
+	{
+	const char trans= t?'t':'n';
+	davidson(a,rc,eivecs,NULL,m,0,1e-8,1,1000,300,(void (*)(NRVec<double> &))NULL,(const double *)NULL,trans);
+	cout <<"Complex eivals, trans "<<trans<<" "<<rc;
+	for(int i=0; i<m; ++i)
+		{
+		NRVec<double> x(n);
+		a.gemv(0.,x,trans,1.,eivecs[i]);
+		x.axpy(-rc[i].real(),eivecs[i]);
+		if(rc[i].imag()>0 && i+1<m) x.axpy(rc[i].imag(),eivecs[i+1]); //A u - a u + b v
+		if(rc[i].imag()<0) x.axpy(rc[i].imag(),eivecs[i-1]); //A v - a v - b u
+		cout <<"root "<<i<<" residual norm "<<x.norm()<<endl; //not small for u of a pair cut by m
+		}
+	}
+NRMat<complex<double> > c(n,n);
+c.randomize(0.03);
+for(int i=0; i<n; ++i) c(i,i)= complex<double>(0.5*i,0.3*sin(1.*i));
+NRVec<complex<double> > *ceivecs = new NRVec<complex<double> >[m];
+davidson(c,rc,ceivecs,NULL,m,0,1e-8,1,1000,300);
+cout <<"Complex non-hermitean matrix "<<rc;
+for(int i=0; i<m; ++i)
+	{
+	NRVec<complex<double> > x= c*ceivecs[i];
+	x.axpy(-rc[i],ceivecs[i]);
+	cout <<"root "<<i<<" residual norm "<<x.norm()<<endl;
+	}
+NRSMat<complex<double> > h(n);
+h.randomize(0.03);
+for(int i=0; i<n; ++i) h(i,i)= 0.5*i;
+lanczos(h,r,ceivecs,NULL,m,0,1e-8,1,1000,300); //real eivals of a complex hermitean matrix
+cout <<"Lanczos, complex hermitean matrix, real eivals "<<r;
+davidson(h,r,ceivecs,NULL,m,0,1e-8,1,1000,300);
+cout <<"Davidson, the same "<<r;
+}
+
 if(0)
 {
 NRMat<double> a;

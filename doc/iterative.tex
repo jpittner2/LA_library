@@ -7,7 +7,7 @@
 This chapter describes the header-only iterative algorithms of \LA{}:
 \begin{itemize}
 \item \code{davidson()} (\header{davidson.h}): a few lowest (or closest to a target) eigenpairs of a large real symmetric or
-complex hermitian matrix, or right eigenpairs with real eigenvalues of a real non-symmetric matrix;
+complex hermitian matrix, or right (optionally left) eigenpairs of a real non-symmetric or complex non-hermitian matrix;
 \item \code{lanczos()} (\header{lanczos.h}): a few lowest (or closest to a target) eigenpairs of a large hermitian matrix;
 \item \code{conjgrad()} (\header{conjgrad.h}) and \code{gmres()} (\header{gmres.h}): solution of large linear systems $Ax=b$,
 or of the normal equations $A\Tr Ax=A\Tr b$ for rectangular $A$ (least squares);
@@ -60,8 +60,8 @@ the caller with the right size. With $\beta=0$ the previous contents of \code{r}
 \toprule
  & \code{issymmetric} & \code{diagonalof} & \code{gemv} \\
 \midrule
-\code{davidson} & yes & \code{divide=false} & \code{'n'}, $\beta=0$ \\
-\code{lanczos} & yes (must be true) & \code{divide=false}, only without \code{initguess} & \code{'n'}, $\beta=0$ and $\beta=1$ \\
+\code{davidson} & yes & \code{divide=false} & \code{trans} (default \code{'n'}), $\beta=0$ \\
+\code{lanczos} & yes (must be true) & \code{divide=false}, only without \code{initguess} & \code{trans} (default \code{'n'}), $\beta=0$ and $\beta=1$ \\
 \code{conjgrad} & -- & \code{divide=true}, if \code{precondition} & \code{'n'}; \code{'t'} (\code{'c'} for complex \code{T}) if \code{doguess} or non-square \\
 \code{gmres} & -- & \code{divide=true}, if \code{precondition} & \code{'n'}; \code{'t'} (\code{'c'} for complex \code{T}) if \code{doguess} or non-square \\
 \code{explicit_matrix} & -- & -- & \code{'n'}, $\beta=0$ \\
@@ -87,8 +87,9 @@ remains, even after a crash or an exception. Only one $n$-vector (two in
 every iteration. If a solver is left by an exception, the storage objects themselves are not freed (raw pointers), but the
 disk space is released when the process ends.
 
-\paragraph{Template argument deduction.} The element type \code{T} of \code{davidson} and \code{lanczos} is deduced from the
-vector arguments. A literal \code{NULL} passed for one of the pointer parameters depending on \code{T} (\code{eivecs},
+\paragraph{Template argument deduction.} The element type \code{T} of \code{davidson} and \code{lanczos} is deduced from
+\code{eivecs} and \code{initguess}; the element type \code{E} of \code{eivals} is a separate template argument deduced from
+\code{eivals}, so that the eigenvalue vector can be real or complex independently of \code{T}. A literal \code{NULL} passed for one of the pointer parameters depending on \code{T} (\code{eivecs},
 \code{initguess}, \code{target}) makes the deduction fail; either cast it (\code{(NRVec<double> *)NULL}, as in t.cc) or give
 \code{T} explicitly: \code{davidson<double>(a,e,NULL,NULL,2)} (verified). Arguments left at their default values are not a
 problem.
@@ -99,11 +100,17 @@ problem.
 \laheader{davidson.h}
 
 \begin{lareference}
-\lafunc{template <typename T, typename Matrix> void davidson(const Matrix &bigmat, NRVec<T> &eivals, NRVec<T> *eivecs, const char *eivecsfile, int nroots=1, const bool verbose=0, const double eps=LA_precision<normtype>::eigensolver_eps(), const bool incore=1, int maxit=100, const int maxkrylov = 500, void (*initguess)(NRVec<T> &)=NULL, const typename LA_traits<T>::normtype *target=NULL)}{
-Davidson's method \cite{iterative:davidson1975} for the \code{nroots} lowest eigenvalues of \code{bigmat}.
+\lafunc{template <typename T, typename Matrix, typename E> void davidson(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, const char *eivecsfile, int nroots=1, const bool verbose=0, const double eps=LA_precision<normtype>::eigensolver_eps(), const bool incore=1, int maxit=100, const int maxkrylov = 500, void (*initguess)(NRVec<T> &)=NULL, const typename LA_traits<T>::normtype *target=NULL, const char trans='n')}{
+Davidson's method \cite{iterative:davidson1975} for the \code{nroots} lowest eigenvalues of \code{bigmat}. The arguments are
+described below. Throws \code{laerror} if not converged within \code{maxit} iterations.}
+\end{lareference}
+
+\paragraph{Arguments.}
 \begin{itemize}
 \item \code{eivals}: on return the eigenvalues in its first \code{nroots} elements (ascending, or by increasing distance from
-\code{*target}); it must have at least \code{nroots} elements (\code{laerror}), it is not resized.
+\code{*target}); it must have at least \code{nroots} elements (\code{laerror}), it is not resized. Its element type
+\code{E} can be real or complex, and for a non-symmetric matrix it selects which eigenvalues are sought (see ``Element types''
+below).
 \item \code{eivecs}: \code{NULL} or an array of at least \code{nroots} vectors receiving the normalized eigenvectors (by deep
 copy, \code{|=}, so their previous size does not matter).
 \item \code{eivecsfile}: \code{NULL} or a file name; the eigenvectors are then also written into this file as binary records
@@ -121,20 +128,24 @@ which need not be normalized. By default the unit vector $e_j$ with $j$ the inde
 element is used.
 \item \code{target}: if not \code{NULL}, the subspace eigenpairs are sorted by $|\lambda-\mathtt{*target}|$ instead of
 ascending order, i.e.\ the roots closest to the target value are sought.
+\item \code{trans}: \code{'n'}, \code{'t'} or \code{'c'} (\code{laerror} otherwise), passed to \code{gemv}: the eigenproblem
+of $A$, $A\Tr$ or $A^\dagger$ is solved, and the returned eigenvalues are those of this matrix. With \code{'t'} the returned
+$z$ satisfy $z\Tr A=\lambda z\Tr$, with \code{'c'} the returned $y$ satisfy $y^\dagger A=\bar\lambda y^\dagger$ with the
+returned $\lambda$, i.e.\ these are the left eigenvectors of $A$ (no biorthonormalization to the right ones is done, this is
+an independent calculation). For a real matrix \code{'t'} and \code{'c'} are the same.
 \end{itemize}
-Throws \code{laerror} if not converged within \code{maxit} iterations.}
-\end{lareference}
 
 \paragraph{Algorithm.} The method keeps the subspace vectors $v_k$ (not orthonormalized exactly, therefore the overlap matrix
 $S_{jk}=v_j\cdot v_k$ is kept too), the products $Av_k$, and the subspace matrix $H_{jk}=v_j\cdot Av_k$. In each iteration the
 generalized subspace eigenproblem $Hc=\lambda Sc$ is solved by \code{diagonalize} (symmetric case) or by \code{gdiagonalize}
-with \code{sorttype=2} (real eigenvalues first, in ascending order; non-symmetric case, right eigenvectors; the imaginary parts
-of complex eigenvalues are discarded). The roots are converged one after another: for the current root $\lambda$ with the
+(non-symmetric case, right eigenvectors): with \code{sorttype=2} (real eigenvalues first, in ascending order; the imaginary
+parts of complex eigenvalues are discarded) if \code{eivals} is real, otherwise unsorted and ordered by the routine by the
+real part (or by the distance from \code{*target} in the complex plane). The roots are converged one after another: for the current root $\lambda$ with the
 Ritz vector $y=\sum_kc_kv_k$ the residual $\rho=\sum_kc_k(Av_k-\lambda v_k)$ is formed and the correction vector is
 $\delta_i=\rho_i/\mathrm{d}_i$ with $\mathrm{d}_i=A_{ii}-\lambda$, where $|\mathrm{d}_i|$ is limited from below by $0.1$
 (keeping its sign). The correction is normalized and orthogonalized by Gram-Schmidt to all previous subspace vectors (the
 projection on each $v_j$ is repeated while it removes more than 1\,\% of the norm) and appended to the subspace. Each iteration
-costs one \code{gemv} with \code{'n'} and one \code{diagonalof}.
+costs one \code{gemv} with \code{trans} and one \code{diagonalof}.
 
 \paragraph{Convergence.} A root is considered converged when the coefficient of the most recently added subspace vector in its
 subspace eigenvector, $|c_{\rm last}|$, is below \code{eps}; this is \emph{not} the residual norm, and the error of the
@@ -146,12 +157,27 @@ during the orthogonalization; in this case the current Ritz values are returned 
 \code{laerror} is called.
 
 \paragraph{Restart.} When the subspace dimension reaches \code{maxkrylov}, the method restarts from the current approximation
-of the lowest root alone, but only if no root has converged yet; otherwise it fails with \code{laerror}. For several roots
+of the lowest root alone (of a complex pair only its real vector $u$), but only if no root has converged yet; otherwise it fails with \code{laerror}. For several roots
 \code{maxkrylov} has therefore to be large enough to converge all of them without restart.
 
 \paragraph{Element types.} \code{T=double} is the main case. For complex hermitian matrices (\code{T=std::complex<double>})
-the method works, but according to the source comment ``does not converge so well for more than 1 root''; non-hermitian complex
-matrices are not supported. The non-symmetric real case yields right eigenvectors belonging to real eigenvalues only.
+the method works, but according to the source comment ``does not converge so well for more than 1 root''. The eigenvalues of a
+symmetric or hermitian matrix are real and \code{eivals} can be a real or a complex vector. For a matrix with
+\code{issymmetric()} false the element type \code{E} of \code{eivals} selects the behaviour:
+\begin{itemize}
+\item \code{T} real, \code{E} real: only real eigenvalues are followed; complex ones are sorted behind all real ones, so that
+they are skipped without any message (the typical use, where complex eigenvalues are numerical artefacts). If the subspace
+problem has fewer real eigenvalues than the index of the current root, the real part of a complex one is taken.
+\item \code{T} real, \code{E=LA_traits<T>::complextype}: all eigenvalues ordered by the real part (or by the distance from
+\code{*target}). The arithmetic stays real: a complex pair $a\pm ib$ occupies two consecutive roots, $a+ib$ ($b>0$) first, and
+its eigenvector $u+iv$ is returned as the two real vectors $u$ and $v$ in \code{eivecs[i]} and \code{eivecs[i+1]}
+(the convention of the real \code{gdiagonalize}), normalized to $|u|^2+|v|^2=1$; they satisfy $Au=au-bv$, $Av=bu+av$. A pair is
+converged as a whole (the correction vector is made from the less converged of its two residuals $Au-au+bv$ and $Av-av-bu$)
+and counts as two roots; if \code{nroots} cuts a pair, only $u$ is returned and one more root should be asked for.
+\item \code{T} complex, \code{E} complex: general complex (also complex symmetric) matrix with complex eigenvalues ordered by
+the real part (or by the distance from \code{*target}); a real \code{E} is refused by \code{laerror}. The preconditioner uses
+the real parts of the diagonal and of the eigenvalue only.
+\end{itemize}
 
 The file has no header; it is read back with the \code{get} methods without dimensions, e.g.\ all roots as the rows of a matrix,
 \code{NRMat<T> V(nroots,n); V.get(fd,false);}, or root by root with \code{NRVec<T>::get(fd,false)} (\code{fd} from
@@ -170,11 +196,15 @@ implicitly given one, built column by column by \code{gemv} on unit vectors (for
 \laheader{lanczos.h}
 
 \begin{lareference}
-\lafunc{template <typename T, typename Matrix> void lanczos(const Matrix &bigmat, NRVec<T> &eivals, NRVec<T> *eivecs, const char *eivecsfile, int nroots=1, const bool verbose=0, const double eps=LA_precision<normtype>::eigensolver_eps(), const bool incore=1, int maxit=100, const int maxkrylov = 1000, void (*initguess)(NRVec<T> &)=NULL, const typename LA_traits<T>::normtype *target=NULL, const int ghosts=1)}{
+\lafunc{template <typename T, typename Matrix, typename E> void lanczos(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, const char *eivecsfile, int nroots=1, const bool verbose=0, const double eps=LA_precision<normtype>::eigensolver_eps(), const bool incore=1, int maxit=100, const int maxkrylov = 1000, void (*initguess)(NRVec<T> &)=NULL, const typename LA_traits<T>::normtype *target=NULL, const char trans='n', const int ghosts=1)}{
 Lanczos method for the \code{nroots} lowest (or closest to \code{*target}) eigenvalues of a hermitian matrix. The parameters
 have the same meaning as for \code{davidson}, with these differences: \code{bigmat.issymmetric()} must be \code{true}
 (\code{laerror} otherwise); the start vector is normalized by the function; \code{incore=false} keeps only the Lanczos vectors
-$v_k$ in one scratch file; the default \code{maxkrylov} is 1000. \code{ghosts} selects the treatment of the spurious copies of
+$v_k$ in one scratch file; the default \code{maxkrylov} is 1000. The eigenvalues are real and \code{eivals} can be a real or
+complex vector; \code{trans} is passed to \code{gemv} as in \code{davidson} (for a hermitian matrix \code{'c'} changes nothing
+and \code{'t'} yields the complex conjugated eigenvectors). The argument list is the same as that of \code{davidson} up to
+\code{trans}; note that \code{ghosts} comes after \code{trans} (an integer written in the place of \code{trans} is refused
+by \code{laerror}). \code{ghosts} selects the treatment of the spurious copies of
 converged eigenvalues (see below): 0 none, 1 merging of multiple eigenvalues (default), 2 full reorthogonalization. Since
 \code{T} is deduced also from \code{initguess}, a call giving \code{target} or \code{ghosts} has to pass the null pointers with
 their types, e.g.\ \code{(void (*)(NRVec<double> \&))NULL, (const double *)NULL}.}
