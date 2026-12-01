@@ -4928,6 +4928,64 @@ block_lanczos(h,r,ceivecs,NULL,m,0,1e-8,1,3000,200,NULL,(const double *)NULL,'n'
 cout <<"Complex hermitean: eigenvalue errors "<<r-rr.subvector(0,m-1);
 }
 
+if(0) //lr_block_davidson: right and left eigenvectors together, compared with dense diagonalization
+{
+int n,m,blocksize;
+cin>>n >>m >>blocksize;
+NRMat<double> a(n,n);
+a.randomize(0.03);
+for(int i=0; i<n; ++i) a(i,i)= 0.5*i;
+a(0,0)= -1; a(1,1)= -1; a(0,1)= 0.5; a(1,0)= -0.5; //the lowest eigenvalues are a complex pair
+{
+NRMat<double> tmp(a);
+NRVec<double> wr(n),wi(n);
+gdiagonalize(tmp,wr,wi,(NRMat<double> *)NULL,(NRMat<double> *)NULL,1,0,1);
+cout <<"Exact eigenvalues (re,im)\n";
+for(int i=0; i<m+2; ++i) cout <<wr[i]<<" "<<wi[i]<<endl;
+}
+NRVec<double> *eivecs = new NRVec<double>[m];
+NRVec<double> *lefteivecs = new NRVec<double>[m];
+NRVec<complex<double> > rc(m);
+lr_block_davidson(a,rc,eivecs,lefteivecs,NULL,m,1,1e-8,1,1000,300,NULL,(const double *)NULL,'n',blocksize);
+cout <<"Eigenvalues "<<rc;
+for(int i=0; i<m; ++i)
+	{
+	NRVec<double> x(n),y(n);
+	a.gemv(0.,x,'n',1.,eivecs[i]);
+	x.axpy(-rc[i].real(),eivecs[i]);
+	a.gemv(0.,y,'t',1.,lefteivecs[i]);
+	y.axpy(-rc[i].real(),lefteivecs[i]);
+	if(rc[i].imag()>0 && i+1<m) {x.axpy(rc[i].imag(),eivecs[i+1]); y.axpy(-rc[i].imag(),lefteivecs[i+1]);} //A u - a u + b v, A^T yu - a yu - b yv
+	if(rc[i].imag()<0) {x.axpy(rc[i].imag(),eivecs[i-1]); y.axpy(-rc[i].imag(),lefteivecs[i-1]);} //A v - a v - b u, A^T yv - a yv + b yu
+	cout <<"root "<<i<<" residual norms right "<<x.norm()<<" left "<<y.norm()<<" (norm of the left vector "<<lefteivecs[i].norm()<<")\n"; //not small for a pair cut by m
+	}
+{
+double t=0;
+for(int i=0; i<m; ++i) for(int j=0; j<m; ++j) t=max(t,abs(lefteivecs[i]*eivecs[j]-(i==j?1.:0.)));
+cout <<"Maximum deviation from biorthonormality of the real vectors "<<t<<endl;
+}
+NRVec<double> r(m);
+lr_block_davidson(a,r,eivecs,lefteivecs,NULL,m,0,1e-8,0,3000,8*m,NULL,(const double *)NULL,'n',blocksize);
+cout <<"Real eivals (complex pairs not returned), out of core, restarts "<<r;
+
+NRMat<complex<double> > c(n,n);
+c.randomize(0.03);
+for(int i=0; i<n; ++i) c(i,i)= complex<double>(0.5*i,0.3*sin(1.*i));
+NRVec<complex<double> > *ceivecs = new NRVec<complex<double> >[m];
+NRVec<complex<double> > *cleft = new NRVec<complex<double> >[m];
+lr_block_davidson(c,rc,ceivecs,cleft,NULL,m,0,1e-8,1,1000,300,NULL,(const double *)NULL,'n',blocksize);
+cout <<"Complex non-hermitean matrix "<<rc;
+for(int i=0; i<m; ++i)
+	{
+	NRVec<complex<double> > x(n),y(n);
+	c.gemv(0.,x,'n',1.,ceivecs[i]);
+	x.axpy(-rc[i],ceivecs[i]);
+	c.gemv(0.,y,'c',1.,cleft[i]);
+	y.axpy(-conj(rc[i]),cleft[i]);
+	cout <<"root "<<i<<" residual norms right "<<x.norm()<<" left "<<y.norm()<<" overlap with its right vector "<<cleft[i]*ceivecs[i]<<endl;
+	}
+}
+
 if(0)
 {
 NRMat<double> a;

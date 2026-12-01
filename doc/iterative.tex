@@ -10,6 +10,8 @@ This chapter describes the header-only iterative algorithms of \LA{}:
 complex hermitian matrix, or right (optionally left) eigenpairs of a real non-symmetric or complex non-hermitian matrix;
 \item \code{block_davidson()} (\header{davidson.h}): the block variant for the same kinds of matrices, adding several
 vectors to the subspace per iteration, with a restart for several roots and a residual criterion;
+\item \code{lr_block_davidson()} (\header{davidson.h}): right and left eigenvectors of a non-symmetric or non-hermitian
+matrix together, paired and biorthonormal;
 \item \code{lanczos()} (\header{lanczos.h}): a few lowest (or closest to a target) eigenpairs of a large hermitian matrix;
 \item \code{block_lanczos()} (\header{lanczos.h}): the block variant with full orthogonalization and thick restart, which
 finds also degenerate eigenvalues;
@@ -73,7 +75,8 @@ the caller with the right size. With $\beta=0$ the previous contents of \code{r}
 \code{explicit_matrix} & -- & -- & \code{'n'}, $\beta=0$ \\
 \bottomrule
 \end{tabular}
-\caption{Member functions of \code{Matrix} used by the iterative solvers; all of them also use \code{nrows()} and \code{ncols()}.}\label{tab:iterative:matrix}
+\caption{Member functions of \code{Matrix} used by the iterative solvers; all of them also use \code{nrows()} and \code{ncols()}.
+\code{lr_block_davidson} uses what \code{block_davidson} uses and in addition \code{gemv} with the transposed (conjugated) matrix.}\label{tab:iterative:matrix}
 \end{table}
 
 \paragraph{Copy on demand.} The solvers keep the Krylov vectors as shallow copies of their work vectors
@@ -363,6 +366,68 @@ products, \code{davidson} failed), a residual criterion and the ordering for \co
 one-vector Davidson method with these properties. For a real non-symmetric matrix with real low eigenvalues (dense,
 dimension 3000, six roots) the numbers were 46 products for \code{davidson} and 44 to 46 for \code{block_davidson}; with
 \code{maxkrylov=40} again 45 to 46, where \code{davidson} failed.
+
+%-----------------------------------------------------------------------------------------------------------------------------
+\section{Two-sided block Davidson: left and right eigenvectors}\label{sec:iterative:lrdavidson}
+
+\laheader{davidson.h}
+
+\begin{lareference}
+\lafunc{template <typename T, typename Matrix, typename E, typename G=void (*)(NRVec<T> &)> void lr_block_davidson(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, NRVec<T> *lefteivecs, const char *eivecsfile, int nroots=1, const bool verbose=0, const double eps=LA_precision<normtype>::eigensolver_eps(), const bool incore=1, int maxit=100, const int maxkrylov = 500, G initguess=NULL, const typename LA_traits<T>::normtype *target=NULL, const char trans='n', int blocksize=0)}{
+Right and left eigenvectors of a non-symmetric or non-hermitian matrix together, paired exactly and biorthonormal. The
+arguments are those of \code{block_davidson} (section~\ref{sec:iterative:blockdavidson}) with \code{lefteivecs} inserted
+after \code{eivecs}: an array of at least \code{nroots} vectors receiving the left eigenvectors. With
+\code{lefteivecs==NULL} the call is passed to \code{block_davidson}. A matrix with \code{issymmetric()} true is also
+passed to \code{block_davidson}, and the vectors are copied (left and right ones are the same).}
+\end{lareference}
+
+\paragraph{Normalization.} The right eigenvectors have the norm 1 as in \code{block_davidson}, the two real
+vectors $u,v$ of a complex pair of a real matrix $|u|^2+|v|^2=1$. The left ones are scaled and, inside degenerate or
+nearly degenerate sets, combined so that the returned vectors are biorthonormal,
+\[ \mathtt{lefteivecs[i]}^\dagger\,\mathtt{eivecs[j]}=\delta_{ij}. \]
+For a real matrix this holds for the \emph{real} vectors, also for the two vectors of a complex pair: with $x=u+iv$ in
+\code{eivecs[i]}, \code{eivecs[i+1]} and $y=y_u+iy_v$ in \code{lefteivecs[i]}, \code{lefteivecs[i+1]}, where
+$y^\dagger A=\lambda y^\dagger$ for the eigenvalue $\lambda=a+ib$ in \code{eivals[i]}, it is
+$y_u\cdot u=y_v\cdot v=1$ and $y_u\cdot v=y_v\cdot u=0$, i.e.\ $y^\dagger x=2$ for the complex vectors. The left vectors
+are therefore not of norm 1. If \code{nroots} cuts a pair, $u$ and $y_u$ are returned with $y_u\cdot u=1$. With
+\code{verbose} the overlap $|y^\dagger x|$ of the left and right eigenvector, both of norm 1, is printed for each root
+before this scaling; it is the reciprocal of the condition number of the eigenvalue.
+
+\paragraph{Method.} One orthonormal basis $U$ serves both kinds of vectors; the products $AU$ and $A^\dagger U$ are stored
+with it. The right Ritz vectors $x=Us$ and the left ones $y=Ut$ are the right and left eigenvectors of the same subspace
+matrix $U^\dagger AU$ (\code{gdiagonalize}) for the same Ritz value, so that they are paired by construction, and
+$y_i^\dagger x_j=t_i^\dagger s_j$ is made the unit matrix in the subspace at the end. For each root which is not converged
+the right residual $Ax-\lambda x$ and the left one $A^\dagger y-\bar\lambda y$ are formed (for a complex pair of a real
+matrix two real vectors each), and those not below \code{eps} give one preconditioned correction vector each; everything
+else (orthogonalization, ordering, complex pairs, real or complex \code{eivals}, \code{target}, start vectors, guess, block
+\code{gemv}) is as in \code{block_davidson}. A root is converged when both residual norms, for $x$ and $y$ of norm 1, are
+below \code{eps}.
+
+\paragraph{Why one basis.} The classical two-sided method keeps two bases, $V$ for the right and $W$ for the left vectors,
+and solves the pencil $(W^\dagger AV,W^\dagger V)$; it needs only one product per new vector. It was implemented and
+rejected: that projection is oblique, and its Ritz values are not confined to the neighbourhood of the spectrum. In a test
+with eigenvalues from $-1$ upwards, Ritz values like $-63.8$ with a residual of 101 appeared among the lowest roots again
+and again, and seven roots took 332 products where the present form needs 146. With one basis the projection is orthogonal
+as in \code{block_davidson}, and nothing of this kind can happen, whether the matrix is close to a hermitian one or not.
+
+\paragraph{Cost and requirements.}
+\begin{itemize}
+\item Each new vector needs a product with $A$ and one with $A^\dagger$, and each unconverged root gives up to two new vectors
+per iteration: up to $4\,\mathtt{blocksize}$ products per iteration. In the tests the routine needed about 1.75 times the
+products of two separate runs of \code{block_davidson} (one of them with \code{trans}) for the right and for the left
+vectors: 146 against $42+41$ for a weakly coupled matrix of dimension 300 with seven roots, 264 against $2\cdot76$ for a
+strongly coupled one of dimension 400; the number hardly depends on \code{blocksize} (146 to 156 for block sizes 1 to 14).
+\item The matrix class must do the product with the transposed matrix: \code{gemv} is called with \code{trans} and with
+\code{'t'} (real \code{T}) or \code{'c'} (complex \code{T}); with \code{trans='c'} or \code{'t'} the roles of left and right are
+exchanged. \code{trans='t'} for a complex matrix is refused.
+\item Three sets of vectors are stored (\code{incore=false}: three scratch files), and
+$6\max(\mathtt{nroots},\mathtt{blocksize})+8$ vectors are in memory.
+\item At a restart the right \emph{and} left Ritz vectors of the kept roots are kept, twice as many vectors as in
+\code{block_davidson}: \code{maxkrylov} must be larger than twice the number of roots (\code{laerror} otherwise) and should be
+several times that. For the strongly coupled test matrix: 264 products without restart, 296 with \code{maxkrylov=100},
+420 with 60, 652 with 42 (six times the number of roots), and no convergence with 21.
+\item \code{eivecsfile} receives the right eigenvectors only.
+\end{itemize}
 
 %-----------------------------------------------------------------------------------------------------------------------------
 \section{Lanczos diagonalization}\label{sec:iterative:lanczos}
@@ -741,6 +806,8 @@ the CG one the norm of the search direction (absolute) and the GMRES one the res
 has no restart at all. \code{block_davidson} and \code{block_lanczos} restart with any number of roots.
 \item \code{eps} of \code{block_davidson} is a threshold for the residual norm, not the criterion of \code{davidson}: after
 changing the name of the routine in a call the threshold should be reconsidered.
+\item \code{lr_block_davidson} needs \code{maxkrylov} well above twice the number of roots, and a \code{gemv} which really
+implements the transposed product; the left eigenvectors it returns are biorthonormal to the right ones, not of norm 1.
 \item The fourteenth argument is \code{ghosts} in \code{lanczos} and \code{blocksize} in \code{block_lanczos} and
 \code{block_davidson}.
 \item \code{block_lanczos} with a \code{target} inside the spectrum converges only if no restart is needed
