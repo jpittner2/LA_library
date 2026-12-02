@@ -136,11 +136,12 @@ typedef enum {
 	twoelectronrealmullikanreducedsymAA=10, rdm2SS=10,
 	twoelectronrealmullikanreducedsymAB=11,
 	twoelectroncomplexmullikan=12,
+	twoelectroncomplexmullikanAB=13,
 } fourindexsymtype; //only permutation-nonequivalent elements are stored
 
 // these should actually be static private members of the fourindex class, but leads to an ICE on gcc3.2
-static const int fourindex_n_symmetrytypes=13;
-static const int fourindex_permnumbers[fourindex_n_symmetrytypes]={1,8,8,4,8,1,4,8,2,2,4,2,4};
+static const int fourindex_n_symmetrytypes=14;
+static const int fourindex_permnumbers[fourindex_n_symmetrytypes]={1,8,8,4,8,1,4,8,2,2,4,2,4,2};
 static const int max_fourindex_permnumbers=8;
 static const int fourindex_permutations[fourindex_n_symmetrytypes][max_fourindex_permnumbers+1][5]=
 		{
@@ -157,6 +158,7 @@ static const int fourindex_permutations[fourindex_n_symmetrytypes][max_fourindex
 		{{0,1,2,3,1},{2,3,0,1,1},{1,0,3,2,1},{3,2,1,0,1}}, //twoelectronrealmullikanreducedsymAA (e.g. unitary downfolded CC eff. integrals)
 		{{0,1,2,3,1},{1,0,3,2,1}}, //twoelectronrealmullikanreducedsymAB (e.g. unitary downfolded CC eff. integrals, or RDM2 spin-summed)
 		{{0,1,2,3,1},{2,3,0,1,1},{1,0,3,2,2},{3,2,1,0,2}}, //twoelectroncomplexmullikan ... 2 means complex conjugation
+		{{0,1,2,3,1},{1,0,3,2,2}}, //twoelectroncomplexmullikanAB (two different kinds of orbitals in the two pairs, e.g. alpha and beta: no pair exchange)
 		};
 
 
@@ -190,6 +192,7 @@ switch(symmetry)
 		}
 		break;
 	case twoelectronrealmullikanreducedsymAB:
+	case twoelectroncomplexmullikanAB:
 		if(index.indiv.i==index.indiv.j && index.indiv.k==index.indiv.l) elem*=.5;
 		break;
 	case antisymtwoelectronrealdirac: //i==j or k==l: element vanishes by antisymmetry
