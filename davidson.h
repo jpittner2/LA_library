@@ -57,6 +57,7 @@ void davidson(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, const ch
 		void (*initguess)(NRVec<T> &)=NULL, const typename LA_traits<T>::normtype *target=NULL, const char trans='n')
 {
 bool flag=0;
+bool warned=0; //the warning about a vanishing correction vector is printed once
 if(trans!='n' && trans!='N' && trans!='t' && trans!='T' && trans!='c' && trans!='C') laerror("illegal trans in davidson");
 const bool cplx = LA_traits<E>::is_complex() && !bigmat.issymmetric(); //complex eigenvalues are possible and wanted
 const bool pairs = cplx && !LA_traits<T>::is_complex(); //complex eigenvector of a real matrix as two real vectors
@@ -283,8 +284,7 @@ orthogonalize:
 typename LA_traits<T>::normtype vnorm= vec1.norm();
 if(vnorm==0.) 
 	{
-	std::cout<<"Davidson: warning: zero Krylov vector encountered\n";
-	std::cout.flush();
+	if(!warned) {std::cout<<"Davidson: warning: zero Krylov vector encountered\n"; std::cout.flush(); warned=1;}
 	goto nextroot; //Zero Krylov vector - the current root is exact
 	}
 else
@@ -304,8 +304,7 @@ do	{
 	vnorm2 = vec1.norm();
 	if(vnorm2<=1000*std::numeric_limits<typename LA_traits<T>::normtype>::epsilon()) //of the norm 1 before the sweep
 		{
-		std::cout<<"Davidson: warning: zero residual in orthogonalization\n";
-        	std::cout.flush();
+		if(!warned) {std::cout<<"Davidson: warning: zero residual in orthogonalization\n"; std::cout.flush(); warned=1;}
 		goto nextroot; //nothing remained after orthogonalization, appending the normalized rounding noise would make smallS singular
 		}
 	vec1 *= (1./vnorm2);
