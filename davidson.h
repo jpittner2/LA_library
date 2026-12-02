@@ -42,6 +42,9 @@ namespace LA {
 //complex E, real T: all eigenvalues ordered by the real part; a complex pair a+-ib has the eigenvector u+-iv stored as two real vectors
 //u,v (first the eigenvalue with b>0) normalized to |u|^2+|v|^2=1; if the pair is cut by nroots, only u is returned
 //complex E, complex T: general complex (non-hermitean) matrix, eigenvalues ordered by the real part
+//if the subspace generated from the start vector becomes invariant (tiny matrices, symmetry blocks), the correction vector vanishes:
+//the root is then exact and the next one is processed; if the invariant subspace has fewer than nroots eigenvalues, the method
+//continues with a random vector (with a warning), so that eigenvalues of other blocks than that of the start vector are found too
 
 
 //Davidson algorithm: J. Comput. Phys. 17, 87 (1975)
@@ -246,6 +249,7 @@ if (krylovsize==maxkrylov-1) //restart, krylov space exceeded
 	}
 
 //generate the update vector
+update:
 vec1=0;
 {
 //complex pair a+-ib with the eigenvector u+-iv in columns nroot,nroot+1: residuals A u - a u + b v and A v - a v - b u, the less converged one is taken
@@ -275,12 +279,13 @@ for(i=0; i<n; ++i)
 }
 
 //orthogonalise to previous vectors
+orthogonalize:
 typename LA_traits<T>::normtype vnorm= vec1.norm();
 if(vnorm==0.) 
 	{
 	std::cout<<"Davidson: warning: zero Krylov vector encountered\n";
 	std::cout.flush();
-	goto converged; //Zero Krylov vector - for tiny matrices probably means converged
+	goto nextroot; //Zero Krylov vector - the current root is exact
 	}
 else
 {
@@ -297,11 +302,11 @@ do	{
             	vec1.axpy(-ab,incore?v0[j]:vec2);
 		}
 	vnorm2 = vec1.norm();
-	if(vnorm2==0) 
+	if(vnorm2<=1000*std::numeric_limits<typename LA_traits<T>::normtype>::epsilon()) //of the norm 1 before the sweep
 		{
 		std::cout<<"Davidson: warning: zero residual in orthogonalization\n";
         	std::cout.flush();
-		goto converged; //nothing remained after orthogonalization
+		goto nextroot; //nothing remained after orthogonalization, appending the normalized rounding noise would make smallS singular
 		}
 	vec1 *= (1./vnorm2);
 	} while (vnorm2<0.7 && ++sweep<3);
@@ -311,6 +316,18 @@ do	{
 //vec1.normalize(); //after the purification
 
 ++krylovsize; //enlarge Krylov space
+continue;
+
+nextroot: //the correction of the current root vanished: the root is exact in this subspace, continue with the next root
+nroot+= (pairs && ri[nroot]!=0)?2:1;
+if(nroot>=nroots) goto converged;
+if(nroot<=krylovsize) goto update;
+//the subspace is invariant and has fewer than nroots eigenvalues: continue with an arbitrary vector, as lanczos does
+if(krylovsize+1>=n) {std::cout <<"Davidson: nroots is larger than the dimension of the matrix\n"; break;}
+std::cout<<"Davidson: warning: invariant subspace with fewer than nroots eigenvalues, continuing with a random vector\n";
+std::cout.flush();
+vec1.randomize(1.);
+goto orthogonalize;
 }
 flag=1;
 goto finished;

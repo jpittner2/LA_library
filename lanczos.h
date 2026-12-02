@@ -98,6 +98,7 @@ alpha[0]= LA_traits<T>::realpart(tmp);
 if(LA_traits<T>::imagpart(tmp)>1e-6) laerror("matrix probably not hermitian in lanczos");
 }
 vec2.axpy(-alpha[0],vec1); 
+typename LA_traits<T>::normtype anorm=abs(alpha[0]); //largest |alpha| and beta so far, a lower bound of the norm of the matrix
 
 NRVec<typename LA_traits<T>::normtype> r(1); r[0]=alpha[0];
 typename LA_traits<T>::normtype betanext=vec2.norm(); //norm of the last w vector, the next beta
@@ -112,12 +113,15 @@ for(j=1; j<maxkrylov;++j)
 	++krylovsize;
 	//extend the Krylov space (last w vector expected in vec2, last v vector in vec1)
 	beta[j-1] = betanext;
-	if(beta[j-1] > 0)
+	if(betanext > 1000*std::numeric_limits<typename LA_traits<T>::normtype>::epsilon()*anorm)
 		{
 		vec2 /= beta[j-1];
+		if(betanext>anorm) anorm=betanext;
 		}
 	else
 		{
+		//the Krylov space is invariant, w is zero or rounding noise (its normalization would yield a vector which is not orthogonal to the previous ones)
+		beta[j-1]=0;
 		//generate an arbitrary vector and orthonormalize it to all previous v_j
 		vec2.randomize(1.);
 		for(int k=0; k<j; ++k)
@@ -147,6 +151,7 @@ for(j=1; j<maxkrylov;++j)
 	alpha[j]= LA_traits<T>::realpart(tmp);
 	if(LA_traits<T>::imagpart(tmp)>1e-6) laerror("matrix probably not hermitian in lanczos");
 	}
+	if(abs(alpha[j])>anorm) anorm=abs(alpha[j]);
 	vec1.axpy(-alpha[j],vec2);
 	vec1.swap(vec2); //move new w vector to vec2, new v vector to vec1
 	if(ghosts==2) //full reorthogonalization of the new w to all v_k, once more if its norm drops much ("twice is enough")
@@ -351,8 +356,8 @@ for(int i=0; i<nz; ++i) v.put(z[i],k+i);
 const int k0=k;
 k+=nz;
 
-//Orthogonalization of the products to the whole basis (Gram-Schmidt, repeated if the norm dropped much) and to each other.
-//The true remainder of the product i is kept as scale[i]*w[i] + sum_l b(l,i) w[l], so that the coefficients of the later passes,
+//Orthogonalization of the products to the whole basis (Gram-Schmidt, repeated if the norm dropped much) and then to each other.
+//The true remainder of the product i is kept as scale[i]*w[i] + sum_{l<i} b(l,i) w[l], so that the coefficients of the later passes,
 //which act on normalized vectors, can be accumulated; a product which does not leave the subspace is dropped (alive[i]=0)
 for(int i=0; i<nz; ++i)
 	{
@@ -377,12 +382,6 @@ for(int pass=0; pass<3; ++pass)
 		}
 	for(int i=0; i<nz; ++i) if(alive[i])
 		{
-		for(int l=0; l<i; ++l) if(alive[l])
-			{
-			T h=w[l]*w[i];
-			w[i].axpy(-h,w[l]);
-			b(l,i) += scale[i]*h;
-			}
 		const normtype t=w[i].norm();
 		if(scale[i]*t<=nrm0[i]*10*std::numeric_limits<normtype>::epsilon()) {alive[i]=0; continue;}
 		if(t<0.7*nrm[i]) again=true;
@@ -391,6 +390,30 @@ for(int pass=0; pass<3; ++pass)
 		}
 	if(!again) break;
 	}
+//the remainders one after another: each one is finished (orthogonal to the basis and to the previous ones also after a large drop of
+//its norm) before the next ones are orthogonalized to it, otherwise their coefficients b would belong to a vector which still changes
+for(int i=1; i<nz; ++i) if(alive[i])
+	for(int pass=0; pass<3; ++pass)
+		{
+		if(pass) for(int j=0; j<k; ++j)
+			{
+			const NRVec<T> &vj=v.get(j,vec2);
+			T h=vj*w[i];
+			w[i].axpy(-h,vj);
+			smallH(j,k0+i) += scale[i]*h;
+			}
+		for(int l=0; l<i; ++l) if(alive[l])
+			{
+			T h=w[l]*w[i];
+			w[i].axpy(-h,w[l]);
+			b(l,i) += scale[i]*h;
+			}
+		const normtype t=w[i].norm(); //of the norm 1 before
+		if(scale[i]*t<=nrm0[i]*10*std::numeric_limits<normtype>::epsilon()) {alive[i]=0; break;}
+		w[i] *= 1/t;
+		scale[i] *= t;
+		if(t>=0.7) break;
+		}
 for(int i=0; i<nz; ++i) for(int j=0; j<k0+i; ++j) smallH(k0+i,j) = LA_traits<T>::conjugate(smallH(j,k0+i)); //the matrix is hermitean
 
 //the next block and its coupling to the basis

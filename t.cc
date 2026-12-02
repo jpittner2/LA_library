@@ -4928,6 +4928,58 @@ block_lanczos(h,r,ceivecs,NULL,m,0,1e-8,1,3000,200,NULL,(const double *)NULL,'n'
 cout <<"Complex hermitean: eigenvalue errors "<<r-rr.subvector(0,m-1);
 }
 
+if(0) //eigensolvers when the subspace generated from the start vector is invariant (dimension m, rotated by a random orthogonal matrix if rot)
+{
+//method: 0 davidson, 1 block_davidson, 2 lanczos, 3 block_lanczos; with nroots<=m the lowest eigenvalues of the block are found,
+//with nroots>m the methods have to continue outside the invariant subspace and find the lowest eigenvalues of the whole matrix
+int n,m,nroots,method,rot;
+cin>>n >>m >>nroots >>method >>rot;
+NRMat<double> a(n,n);
+a.randomize(1.);
+for(int i=0; i<n; ++i) for(int j=0; j<=i; ++j) {if(j<m && i>=m) a(i,j)=0; a(j,i)=a(i,j);}
+for(int i=0; i<n; ++i) a(i,i)= i<m? -10.+i : 2.*i;
+NRMat<double> q(n,n);
+q=1.;
+if(rot)
+	{
+	NRMat<double> tmp(n,n);
+	tmp.randomize(1.);
+	q=tmp.transpose()*tmp;
+	NRVec<double> w(n);
+	diagonalize(q,w); //a random orthogonal matrix
+	}
+static NRVec<double> guess; //the start vector lies in the invariant subspace
+guess.resize(n);
+for(int i=0; i<n; ++i) guess[i]=q(i,0);
+NRSMat<double> h(q*a*q.transpose());
+NRVec<double> rblock(m),rall(n);
+{
+NRSMat<double> tmp(m);
+for(int i=0; i<m; ++i) for(int j=0; j<=i; ++j) tmp(i,j)=a(i,j);
+diagonalize(tmp,rblock,(NRMat<double> *)NULL);
+NRSMat<double> tmp2(h);
+diagonalize(tmp2,rall,(NRMat<double> *)NULL);
+}
+NRVec<double> r(nroots);
+NRVec<double> *eivecs = new NRVec<double>[nroots];
+void (*initguess)(NRVec<double> &) = [](NRVec<double> &v){v|=guess;};
+switch(method)
+	{
+	case 0: davidson(h,r,eivecs,NULL,nroots,1,1e-6,1,1000,n+1,initguess); break;
+	case 1: block_davidson(h,r,eivecs,NULL,nroots,1,1e-6,1,1000,n,initguess); break;
+	case 2: lanczos(h,r,eivecs,NULL,nroots,1,1e-6,1,1000,10*n,initguess); break;
+	case 3: block_lanczos(h,r,eivecs,NULL,nroots,1,1e-6,1,1000,n,initguess); break;
+	}
+cout <<"Eigenvalue errors "<<r-(nroots<=m?rblock:rall).subvector(0,nroots-1);
+for(int i=0; i<nroots; ++i)
+	{
+	NRVec<double> x(n);
+	h.gemv(0.,x,'n',1.,eivecs[i]);
+	x.axpy(-r[i],eivecs[i]);
+	cout <<"root "<<i<<" residual norm "<<x.norm()<<endl;
+	}
+}
+
 if(0) //lr_block_davidson: right and left eigenvectors (two runs and pairing, or the two-sided iteration), compared with dense diagonalization
 {
 int n,m,blocksize;

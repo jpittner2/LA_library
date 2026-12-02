@@ -155,17 +155,28 @@ real part (or by the distance from \code{*target} in the complex plane). The roo
 Ritz vector $y=\sum_kc_kv_k$ the residual $\rho=\sum_kc_k(Av_k-\lambda v_k)$ is formed and the correction vector is
 $\delta_i=\rho_i/\mathrm{d}_i$ with $\mathrm{d}_i=A_{ii}-\lambda$, where $|\mathrm{d}_i|$ is limited from below by $0.1$
 (keeping its sign). The correction is normalized and orthogonalized by Gram-Schmidt to all previous subspace vectors (the
-projection on each $v_j$ is repeated while it removes more than 1\,\% of the norm) and appended to the subspace. Each iteration
+sweep over all $v_j$ is repeated, up to three sweeps, while it reduces the norm below 0.7) and appended to the subspace. Each iteration
 costs one \code{gemv} with \code{trans} and one \code{diagonalof}.
 
 \paragraph{Convergence.} A root is considered converged when the coefficient of the most recently added subspace vector in its
 subspace eigenvector, $|c_{\rm last}|$, is below \code{eps}; this is \emph{not} the residual norm, and the error of the
 eigenvalue is typically much smaller than \code{eps}. After each iteration the method continues with the lowest root not yet
 converged, and returns to a lower root if its $|c_{\rm last}|$ exceeds \code{eps} again. The method finishes successfully when
-all \code{nroots} roots are converged, or (with a warning on \code{std::cout}) when the new correction vector vanishes before or
-during the orthogonalization; in this case the current Ritz values are returned even if not all roots satisfy the criterion
-(intended for tiny matrices). If $|c_{\rm last}|>100$ for the current root, ``Divergence in Davidson'' is printed and
+all \code{nroots} roots are converged. If $|c_{\rm last}|>100$ for the current root, ``Divergence in Davidson'' is printed and
 \code{laerror} is called.
+
+\paragraph{Invariant subspace.} When the subspace generated from the start vector is invariant (it is the whole space of a tiny
+matrix, or the symmetry block of the start vector), the Ritz vectors are exact eigenvectors although $|c_{\rm last}|$ need not be
+small, and the correction vector vanishes: it is zero, or less than $1000\,\epsilon$ ($\epsilon$ the machine precision) of its
+norm remains after a sweep of the orthogonalization. Such a vector is not appended (after normalization it would be rounding
+noise lying in the subspace, and the overlap matrix $S$ would become singular); a warning is printed on \code{std::cout}, the
+current root is taken as converged and the method goes on with the next root. If the invariant subspace has fewer than
+\code{nroots} eigenvalues, the method continues with a random vector orthogonalized to it (with another warning), as
+\code{lanczos} does; the eigenvalues of the other blocks are then found as well and the lowest \code{nroots} ones of all are
+returned. If no such vector exists, i.e.\ \code{nroots} exceeds the dimension of the matrix, \code{laerror} is called.
+(Until December 2026 only an exactly zero correction was recognized and all \code{nroots} Ritz values were then returned at
+once, also those which did not exist in the subspace; a correction consisting of rounding noise was appended and ended in
+``convergence problem in sygv/syev in diagonalize()''.)
 
 \paragraph{Restart.} When the subspace dimension reaches \code{maxkrylov}, the method restarts from the current approximation
 of the lowest root alone (of a complex pair only its real vector $u$), but only if no root has converged yet; otherwise it fails with \code{laerror}. For several roots
@@ -492,8 +503,13 @@ so that a copy of a lower root can be returned in place of a higher one. \code{g
 \end{itemize}
 Neither prevents eigenvectors of other symmetries (spin multiplicities, point group, particle number in a qubit
 representation), which are absent from the start vector in exact arithmetic, from growing in from rounding errors of
-\code{gemv} in long runs; they are true eigenvectors of the matrix. If $\beta_j=0$ (invariant
-subspace), a random vector orthonormalized to all previous $v_k$ is used to continue. The tridiagonal matrix is diagonalized
+\code{gemv} in long runs; they are true eigenvectors of the matrix. If $\beta_j\le 1000\,\epsilon\,a$, where $a$ is the largest
+of all $|\alpha|$ and $\beta$ met so far (a lower bound of the norm of the matrix), the Krylov space is invariant and $w$ is zero
+or rounding noise: $\beta_j$ is set to zero and a random vector orthonormalized to all previous $v_k$ is used to continue.
+(Until December 2026 only $\beta_j=0$ exactly was recognized; the normalized noise is not orthogonal to the previous vectors, which
+gave copies of the eigenvalues found already and, with \code{ghosts=2}, wrong Ritz values with small residual estimates.)
+A $\beta_j$ which is small but above this limit (near breakdown) still gives a $v_{j+1}$ with a reduced orthogonality; with
+\code{ghosts=0} copies can then appear early. The tridiagonal matrix is diagonalized
 in each iteration by \code{diagonalize3}. All $v_k$ are stored (in core or in the scratch file) to build the eigenvectors at the
 end. If the diagonal elements $v_j\cdot Av_j$ have an imaginary part larger than $10^{-6}$, \code{laerror} reports a
 non-hermitian matrix.
@@ -526,8 +542,11 @@ are described below.}
 the start vectors in the first iteration) joins the orthonormal basis $V$ and is multiplied by the matrix. The products are
 orthogonalized by Gram-Schmidt to the whole basis (repeated while the norm of a vector drops below 0.7), and the
 coefficients are the new columns of the subspace matrix $H=V^\dagger AV$, so that no scalar products are computed for it. What
-remains of the products is orthonormalized and becomes the next block, with the coefficients forming the coupling matrix
-$C$:
+remains of the products is orthonormalized, one vector after another, and becomes the next block, with the coefficients forming
+the coupling matrix $C$; a remainder whose norm drops much in this step is orthogonalized to the basis and to the previous
+remainders again (up to three times) before the following ones are orthogonalized to it, so that all coefficients belong to the
+final vectors (this matters when a product almost stays in the subspace, e.g.\ if a start vector is an eigenvector; the
+interleaved passes used until December 2026 gave a wrong $H$ in such cases):
 \[ AV=VH+ZC. \]
 A product which does not leave the subspace gives no new vector, and the block becomes smaller. The eigenproblem of $H$ is
 solved by \code{diagonalize} in each iteration, and for a Ritz vector $x=Vs$ the residual norm is
