@@ -63,7 +63,7 @@ Function & Available for \\
 \texttt{trace2} with \texttt{NRSMat} & \texttt{double}, \texttt{float}, \texttt{complex<double>}, \texttt{complex<float>} (hermitian) \\
 \texttt{diagonalize3}, \texttt{realmatrixfunction}, \texttt{complexmatrixfunction},
 \texttt{adjustphases}, \texttt{xcopy} & \texttt{double}, \texttt{float} \\
-\texttt{xaxpy}, \texttt{xdot} & \texttt{double}, \texttt{float}, \texttt{complex<double>}, \texttt{complex<float>} \\
+\texttt{xaxpy}, \texttt{xdot}, \texttt{xgemm} & \texttt{double}, \texttt{float}, \texttt{complex<double>}, \texttt{complex<float>} \\
 templates of \texttt{matexp.h}, \texttt{power}, \texttt{commutator}, \texttt{twoside\_transform}, \dots & any type providing the needed operations \\
 \bottomrule
 \end{tabular}
@@ -338,6 +338,10 @@ both template arguments must be given. Equivalent to \code{explicit_matrix<T>} o
 names of the CBLAS routines (to ease switching between \code{float}/\code{double}/complex in user code); specialized for \code{double} and \code{float},
 \code{xaxpy} and \code{xdot} also for \code{complex<double>} and \code{complex<float>}. \code{xdot} returns $\sum_i \bar x_i y_i$,
 with \code{conjugate=false} $\sum_i x_i y_i$ (no difference for real \code{T}).}
+\lafunc{void xgemm(const char transa, const char transb, int m, int n, int k, const T &alpha, const T *a, int lda, const T *b, int ldb, const T &beta, T *c, int ldc)}{Type-generic
+\code{gemm} on raw arrays in the row-major storage of \code{NRMat}: $C \leftarrow \alpha\,\mathrm{op}(A)\,\mathrm{op}(B)+\beta C$ with $C$ of $m\times n$,
+$\mathrm{op}(A)$ of $m\times k$, $\mathrm{op}(B)$ of $k\times n$; \code{trans} is \code{'n'}, \code{'t'} or \code{'c'}, and \code{lda}, \code{ldb}, \code{ldc} are the numbers of columns
+of the stored matrices. Useful where \code{NRMat::gemm} would need copies, e.g.\ for a product restricted to the leading rows of matrices. No copy-on-write is done: call \code{copyonwrite()} on the matrix owning \code{c} before.}
 \end{lareference}
 
 \section{Examples}\label{sec:nonclass:examples}

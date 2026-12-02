@@ -526,6 +526,7 @@ extern void adjustphases(NRMat<float> &v);
 template<class T> inline void xcopy(int n, const T *x, int incx, T *y, int incy);
 template<class T> inline void xaxpy(int n, const T &a, const T *x, int incx, T *y, int incy);
 template<class T> inline T xdot(int n, const T *x, int incx, const T *y, int incy, bool conjugate=true); //sum conj(x_i) y_i, for complex T without conjugation if !conjugate
+template<class T> inline void xgemm(const char transa, const char transb, int m, int n, int k, const T &alpha, const T *a, int lda, const T *b, int ldb, const T &beta, T *c, int ldc); //C(m,n) = alpha op(A)(m,k) op(B)(k,n) + beta C in the row-major storage of NRMat (lda etc. = number of columns of the stored matrices), trans 'n', 't' or 'c'; e.g. for a multiplication restricted to the leading rows of matrices
 
 //specialized definitions have to be in the header file to be inlineable, eliminating any runtime overhead
 
@@ -593,6 +594,42 @@ template<>
 inline void xaxpy<std::complex<float> >(int n, const std::complex<float> &a, const std::complex<float> *x, int incx, std::complex<float> *y, int incy)
 {
 cblas_caxpy(n, &a, x, incx, y, incy);
+}
+
+inline CBLAS_TRANSPOSE xgemm_trans(const char trans)
+{
+switch(tolower(trans))
+	{
+	case 'n': return CblasNoTrans;
+	case 't': return CblasTrans;
+	case 'c': return CblasConjTrans;
+	}
+laerror("illegal trans in xgemm");
+return CblasNoTrans;
+}
+
+template<>
+inline void xgemm<double>(const char transa, const char transb, int m, int n, int k, const double &alpha, const double *a, int lda, const double *b, int ldb, const double &beta, double *c, int ldc)
+{
+cblas_dgemm(CblasRowMajor, xgemm_trans(transa), xgemm_trans(transb), m, n, k, alpha, a, lda, b, ldb, beta, c, ldc);
+}
+
+template<>
+inline void xgemm<float>(const char transa, const char transb, int m, int n, int k, const float &alpha, const float *a, int lda, const float *b, int ldb, const float &beta, float *c, int ldc)
+{
+cblas_sgemm(CblasRowMajor, xgemm_trans(transa), xgemm_trans(transb), m, n, k, alpha, a, lda, b, ldb, beta, c, ldc);
+}
+
+template<>
+inline void xgemm<std::complex<double> >(const char transa, const char transb, int m, int n, int k, const std::complex<double> &alpha, const std::complex<double> *a, int lda, const std::complex<double> *b, int ldb, const std::complex<double> &beta, std::complex<double> *c, int ldc)
+{
+cblas_zgemm(CblasRowMajor, xgemm_trans(transa), xgemm_trans(transb), m, n, k, &alpha, a, lda, b, ldb, &beta, c, ldc);
+}
+
+template<>
+inline void xgemm<std::complex<float> >(const char transa, const char transb, int m, int n, int k, const std::complex<float> &alpha, const std::complex<float> *a, int lda, const std::complex<float> *b, int ldb, const std::complex<float> &beta, std::complex<float> *c, int ldc)
+{
+cblas_cgemm(CblasRowMajor, xgemm_trans(transa), xgemm_trans(transb), m, n, k, &alpha, a, lda, b, ldb, &beta, c, ldc);
 }
 
 

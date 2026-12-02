@@ -5285,6 +5285,31 @@ perm.identity();
 cout <<"hash table with permutations as keys: size "<<ptable.size()<<", value found for the identity = "<<ptable[perm]<<endl;
 }
 
+if(0) //xgemm: multiplication restricted to the leading rows of a matrix against NRMat::gemm
+{
+int n;
+cin >>n;
+typedef complex<double> C;
+NRMat<C> a(2*n,n+1),b(n+1,n+2),c(2*n,n+2),d(n,n+2);
+a.randomize(1.); b.randomize(1.); c.randomize(1.);
+for(int i=0; i<n; ++i) for(int j=0; j<n+2; ++j) d(i,j)=c(i,j);
+NRMat<C> a1(n,n+1);
+for(int i=0; i<n; ++i) for(int j=0; j<n+1; ++j) a1(i,j)=a(i,j);
+const C alpha(0.5,2.), beta(-1.,0.25);
+d.gemm(beta,a1,'n',b,'n',alpha);
+NRMat<C> c0(c);
+c.copyonwrite();
+xgemm('n','n',n,n+2,n+1,alpha,(const C *)a[0],n+1,(const C *)b[0],n+2,beta,c[0],n+2); //the leading n rows only
+double err=0,rest=0;
+for(int i=0; i<2*n; ++i) for(int j=0; j<n+2; ++j) {if(i<n) err+=abs(c(i,j)-d(i,j)); else rest+=abs(c(i,j)-c0(i,j));}
+cout <<"xgemm on the leading rows: error "<<err<<" change of the other rows "<<rest<<endl;
+NRMat<double> ar(n,n+1),br(n+3,n+1),cr(n,n+3),dr(n,n+3);
+ar.randomize(1.); br.randomize(1.); cr.randomize(1.); dr=cr; dr.copyonwrite(); cr.copyonwrite();
+dr.gemm(0.5,ar,'n',br,'t',2.);
+xgemm('n','t',n,n+3,n+1,2.,(const double *)ar[0],n+1,(const double *)br[0],n+1,0.5,cr[0],n+3);
+cout <<"real xgemm with a transposed factor: error "<<(cr-dr).norm()<<endl;
+}
+
 if(0) //fourindex symmetry twoelectroncomplexmullikanAB, (ij|kl)=(ji|lk)^*: qiterator and piterator (with scaling) against a dense array
 {
 int n;
