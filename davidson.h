@@ -428,6 +428,13 @@ template<typename G>
 inline bool hasguess(G *g) {return g!=NULL;}
 inline bool hasguess(long) {return false;}
 
+//call of the optional operator of block_davidson which replaces a vector by its Kramers partner K v (see there);
+//whether it was given is tested by hasguess()
+template<typename T, typename K>
+auto callkramers(K &k, NRVec<T> &v) -> decltype(k(v), void()) {v.copyonwrite(); k(v);}
+template<typename T>
+inline void callkramers(long, NRVec<T> &v) {} //for a literal NULL, never executed
+
 //the vectors of an iterative method, kept in memory or in a scratch file
 template<typename T>
 class krylovvectors
@@ -466,10 +473,13 @@ s=snew;
 
 //orthonormalization of nc new vectors x to the k vectors of the basis v and to each other (Gram-Schmidt, repeated if the norm
 //dropped much); linearly dependent ones are dropped, the accepted ones are moved to the beginning of x and their number is returned
-template<typename T>
-int block_orthonormalize(const krylovvectors<T> &v, const int k, NRVec<NRVec<T> > &x, int nc, NRVec<T> &vec2)
+//with kramers (see block_davidson; the basis then contains the partners of its vectors) the new vectors are orthogonalized also
+//to the partners K x of the accepted ones, which are returned in kx
+template<typename T, typename K=long>
+int block_orthonormalize(const krylovvectors<T> &v, const int k, NRVec<NRVec<T> > &x, int nc, NRVec<T> &vec2, K kramers=0, NRVec<NRVec<T> > *kx=NULL)
 {
 typedef typename LA_traits<T>::normtype normtype;
+const bool haskr=hasguess(kramers);
 NRVec<normtype> nrm(nc);
 for(int pass=0; pass<3; ++pass)
 	{
@@ -491,12 +501,22 @@ for(int pass=0; pass<3; ++pass)
 			{
 			T ab=x[l]*x[i];
 			x[i].axpy(-ab,x[l]);
+			if(haskr)
+				{
+				ab=(*kx)[l]*x[i];
+				x[i].axpy(-ab,(*kx)[l]);
+				}
 			}
 		normtype t=x[i].norm();
 		if(t<=nrm[i]*10*std::numeric_limits<normtype>::epsilon()) continue;
 		if(t<0.7*nrm[i]) again=true;
 		x[i] *= 1/t;
 		if(i>nnew) x[nnew].swap(x[i]);
+		if(haskr)
+			{
+			(*kx)[nnew]=x[nnew];
+			callkramers(kramers,(*kx)[nnew]);
+			}
 		++nnew;
 		}
 	nc=nnew;
@@ -536,11 +556,14 @@ return nq;
 //start vectors of the block methods, orthonormalized at once so that linearly dependent ones can be replaced:
 //from the guess (an indexed one gives all of them, a simple one the first), the rest are unit vectors at the lowest diagonal
 //elements (at the ones closest to the target); vec2 is a work vector of the dimension of the matrix
-template<typename T, typename Matrix, typename G>
-void block_startvectors(const Matrix &bigmat, NRVec<NRVec<T> > &x, const int nstart, G &initguess, const typename LA_traits<T>::normtype *target, NRVec<T> &vec2)
+//with kramers (see block_davidson) they are orthogonal also to the partners K x of each other
+template<typename T, typename Matrix, typename G, typename K=long>
+void block_startvectors(const Matrix &bigmat, NRVec<NRVec<T> > &x, const int nstart, G &initguess, const typename LA_traits<T>::normtype *target, NRVec<T> &vec2, K kramers=0)
 {
 typedef typename LA_traits<T>::normtype normtype;
 const int n=bigmat.nrows();
+const bool haskr=hasguess(kramers);
+NRVec<NRVec<T> > kx(haskr?nstart:0);
 const T *diagonal=NULL;
 bool indexed=true;
 int nguess=0;
@@ -574,10 +597,20 @@ for(int m=0; m<nstart; )
 		{
 		T ab=x[l]*x[m];
 		x[m].axpy(-ab,x[l]);
+		if(haskr)
+			{
+			ab=kx[l]*x[m];
+			x[m].axpy(-ab,kx[l]);
+			}
 		}
 	const normtype t=x[m].norm();
 	if(t<=t0*10*std::numeric_limits<normtype>::epsilon()) continue; //linearly dependent on the previous ones
 	x[m] *= 1/t;
+	if(haskr)
+		{
+		kx[m]=x[m];
+		callkramers(kramers,kx[m]);
+		}
 	++m;
 	}
 }
@@ -601,30 +634,44 @@ for(int m=0; m<nstart; )
 //target: the roots are chosen and ordered by |(A-target) x| instead of |lambda-target| (see the comment in the code)
 //the matrix class needs what davidson needs; if it has also the block gemv (see block_gemv above), it is used automatically
 //with incore=false still 2*max(nroots,blocksize)+2 vectors are kept in memory
-template <typename T, typename Matrix, typename E, typename G=void (*)(NRVec<T> &)>
+//kramers: optional function, functor or lambda taking (NRVec<T> &v) which replaces v by K v, for a hermitean matrix A with a symmetry
+//operator K which is antiunitary (antilinear, <K a,K b> = <b,a>; for real T linear and orthogonal), K^2 = -1 and K A = A K
+//(time reversal of a system with an odd number of electrons). Every eigenvalue is then at least doubly degenerate, with the
+//orthogonal eigenvectors x, K x (Kramers doublet), and <v,K v> = 0 for any v. The method adds every new vector v to the subspace
+//together with K v, whose product with the matrix is K A v, so that it is a block method with the blocks (v, K v) at the cost of
+//one product per block, and the subspace stays invariant to K. Then:
+//	nroots, eivals, eivecs: DOUBLETS, each eigenvalue once with one eigenvector x; its partner is K x
+//	blocksize: products (pairs of vectors) per iteration; maxkrylov is still the number of vectors in the subspace, i.e. two per product
+//	K^2 = -1 and <x,K x> = 0 are checked on the first start vector, the commutation with the matrix is NOT checked
+template <typename T, typename Matrix, typename E, typename G=void (*)(NRVec<T> &), typename K=void (*)(NRVec<T> &)>
 void block_davidson(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, const char *eivecsfile,
 		int nroots=1,  const bool verbose=0, const double eps=LA_precision<typename LA_traits<T>::normtype>::eigensolver_eps(),
 		const bool incore=1, int maxit=100, const int maxkrylov = 500,
-		G initguess=NULL, const typename LA_traits<T>::normtype *target=NULL, const char trans='n', int blocksize=0)
+		G initguess=NULL, const typename LA_traits<T>::normtype *target=NULL, const char trans='n', int blocksize=0,
+		K kramers=NULL)
 {
 typedef typename LA_traits<T>::normtype normtype;
 if(trans!='n' && trans!='N' && trans!='t' && trans!='T' && trans!='c' && trans!='C') laerror("illegal trans in block_davidson");
 const bool sym=bigmat.issymmetric();
+const bool haskr=hasguess(kramers);
+const int np= haskr?2:1; //vectors added to the subspace per new vector
+if(haskr && !sym) laerror("kramers in block_davidson needs a hermitean matrix");
 const bool cplx = LA_traits<E>::is_complex() && !sym; //complex eigenvalues are possible and wanted
 const bool pairs = !sym && !LA_traits<T>::is_complex(); //complex eigenvector of a real matrix as two real vectors
 if(!sym && LA_traits<T>::is_complex() && !cplx) laerror("complex eivals needed for a non-hermitean complex matrix in block_davidson");
 const int n=bigmat.nrows();
 if ( n!= (int)bigmat.ncols()) laerror("non-square matrix in block_davidson");
 if(eivals.size()<nroots) laerror("too small eivals dimension in block_davidson");
-const int maxk=std::min(maxkrylov,n); //maximum dimension of the subspace
-if(nroots<1 || nroots>maxk) laerror("illegal number of roots in block_davidson");
+if(haskr && (n&1)) laerror("odd dimension of the matrix with kramers in block_davidson");
+const int maxk=std::min(maxkrylov,n)/np*np; //maximum dimension of the subspace
+if(nroots<1 || nroots>maxk/np) laerror("illegal number of roots in block_davidson");
 if(blocksize<=0) blocksize=nroots;
-if(blocksize>maxk) blocksize=maxk;
+if(blocksize>maxk/np) blocksize=maxk/np;
 const int nstart=std::max(nroots,blocksize); //number of start vectors
-const int nkeep=std::max(nroots,std::min(nroots+blocksize,maxk-blocksize)); //dimension of the subspace after a restart
+const int nkeep=np*std::max(nroots,std::min(nroots+blocksize,maxk/np-blocksize)); //dimension of the subspace after a restart
 
 krylovvectors<T> v(maxk,incore),av(maxk,incore); //orthonormal basis of the subspace and its products with the matrix
-NRVec<NRVec<T> > x(nstart+1),y(nstart+1); //new vectors and their products
+NRVec<NRVec<T> > x(np*(nstart+1)),y(np*(nstart+1)),kx(haskr?nstart+1:0); //new vectors and their products; Kramers partners of the new vectors
 NRVec<T> vec1,vec2(n);
 NRMat<T> smallH(maxk,maxk),smallV,smallM;
 if(target) {smallM.resize(maxk,maxk); smallM=0;} //(Av_i,Av_j), for the residual norms of all Ritz vectors
@@ -635,7 +682,17 @@ NRVec<int> stamp(maxk); //generation of the subspace in which the root was found
 stamp= -1;
 smallH=0;
 
-block_startvectors(bigmat,x,nstart,initguess,target,vec2);
+block_startvectors(bigmat,x,nstart,initguess,target,vec2,kramers);
+if(haskr)
+	{
+	vec1=x[0];
+	callkramers(kramers,vec1);
+	const normtype t=std::abs(x[0]*vec1);
+	callkramers(kramers,vec1);
+	vec1+=x[0];
+	if(t>100*std::numeric_limits<normtype>::epsilon() || vec1.norm()>100*std::numeric_limits<normtype>::epsilon())
+		laerror("kramers in block_davidson is not an antiunitary operator with K^2 = -1");
+	}
 
 int k=0; //dimension of the subspace
 int nc=nstart; //number of new vectors in x
@@ -646,7 +703,7 @@ int it;
 for(it=0; it<=maxit; ++it)
 {
 //orthonormalize the new vectors to the subspace and to each other, linearly dependent ones are dropped
-nc=block_orthonormalize(v,k,x,nc,vec2);
+nc=block_orthonormalize(v,k,x,nc,vec2,kramers,&kx);
 if(nc==0)
 	{
 	//the preconditioned corrections lie in the subspace: take the residuals themselves, which are orthogonal to it
@@ -662,6 +719,18 @@ plain=false;
 const bool blockproduct=block_gemv(bigmat,&y[0],trans,&x[0],nc,0);
 if(verbose && it==0) {std::cout <<"Block Davidson: "<<(blockproduct?"block gemv of the matrix class":"repeated gemv")<<" is used\n"; std::cout.flush();}
 }
+if(haskr) //every new vector is followed by its Kramers partner, whose product with the matrix is the partner of the product
+	{
+	for(int i=nc-1; i>=0; --i)
+		{
+		x[2*i]=x[i];
+		x[2*i+1]=kx[i];
+		y[2*i]=y[i];
+		y[2*i+1]=y[i];
+		callkramers(kramers,y[2*i+1]);
+		}
+	nc*=2;
+	}
 
 //extend the subspace and its matrix
 for(int j=0; j<k; ++j)
@@ -762,6 +831,48 @@ if(target||!sym)
 	ri = rip;
 	smallV = smallVp;
 	}
+if(haskr)
+	{
+	//One Ritz vector of each Kramers doublet. The subspace matrix commutes with K, which in the basis (v_i, K v_i) maps the
+	//coefficients (c_2i, c_2i+1) to (-conj(c_2i+1), conj(c_2i)), so that its eigenvalues are pairwise equal and the
+	//eigenvectors of a doublet are arbitrarily mixed (also those of several doublets which are degenerate). The columns are
+	//taken in their order, and a column is kept if it does not lie in the span of the kept ones and their partners;
+	//the threshold is small enough that no doublet is lost whatever basis of a degenerate level the diagonalization returned
+	const int nsel=std::min(k,nkeep)/2;
+	const normtype thr=std::sqrt(std::sqrt(std::numeric_limits<normtype>::epsilon()));
+	NRMat<T> sel(k,nsel);
+	NRVec<normtype> rsel(nsel);
+	NRVec<T> c(k);
+	int m=0;
+	for(int col=0; col<k && m<nsel; ++col)
+		{
+		for(int j=0; j<k; ++j) c[j]=smallV(j,col);
+		for(int pass=0; pass<2; ++pass) for(int l=0; l<m; ++l)
+			{
+			T a=0,b=0; //components along the kept vector and along its partner
+			for(int j=0; j<k; j+=2)
+				{
+				a+= LA_traits<T>::conjugate(sel(j,l))*c[j] + LA_traits<T>::conjugate(sel(j+1,l))*c[j+1];
+				b+= sel(j,l)*c[j+1] - sel(j+1,l)*c[j];
+				}
+			for(int j=0; j<k; j+=2)
+				{
+				c[j] -= a*sel(j,l) - b*LA_traits<T>::conjugate(sel(j+1,l));
+				c[j+1] -= a*sel(j+1,l) + b*LA_traits<T>::conjugate(sel(j,l));
+				}
+			}
+		const normtype t=c.norm();
+		if(t<thr) continue;
+		for(int j=0; j<k; ++j) sel(j,m)=c[j]/t;
+		rsel[m++]=r[col];
+		}
+	if(m<nsel) laerror("Kramers doublets not found in block_davidson (does kramers commute with the matrix?)");
+	for(int l=0; l<nsel; ++l)
+		{
+		r[l]=rsel[l];
+		for(int j=0; j<k; ++j) smallV(j,l)=sel(j,l);
+		}
+	}
 nr=nroots;
 if(pairs)
 	{
@@ -829,9 +940,17 @@ for(;;)
 
 int kk=std::max(nkeep,nr); //dimension of the subspace after a restart
 if(pairs && kk<k && ri[kk-1]>0) ++kk; //do not cut a complex pair
-if(k+nc>maxk && k>kk && k<n) //restart from the Ritz vectors of the lowest roots (the residuals stay valid)
+if(k+np*nc>maxk && k>kk && k<n) //restart from the Ritz vectors of the lowest roots (the residuals stay valid)
 	{
 	NRMat<T> q=smallV.submatrix(0,k-1,0,kk-1);
+	if(haskr) for(int l=kk/2-1; l>=0; --l) for(int j=0; j<k; j+=2) //the kept vector of each doublet followed by its partner
+		{
+		const T c0=smallV(j,l), c1=smallV(j+1,l);
+		q(j,2*l)=c0;
+		q(j+1,2*l)=c1;
+		q(j,2*l+1)= -LA_traits<T>::conjugate(c1);
+		q(j+1,2*l+1)=LA_traits<T>::conjugate(c0);
+		}
 	int nq=kk;
 	if(!sym) nq=subspace_orthonormalize(q,k); //the Ritz vectors are not orthogonal: orthonormal basis of their space
 	const NRMat<T> qh=q.transpose(true);
@@ -851,7 +970,7 @@ if(k+nc>maxk && k>kk && k<n) //restart from the Ritz vectors of the lowest roots
 	k=nq;
 	if(verbose) {std::cout <<"Block Davidson: restart with dim="<<k<<"\n"; std::cout.flush();}
 	}
-if(k+nc>maxk) nc=maxk-k;
+if(k+np*nc>maxk) nc=(maxk-k)/np;
 if(nc==0)
 	{
 	if(k<n) laerror("maxkrylov too small in block_davidson");

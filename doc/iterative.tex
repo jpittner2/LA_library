@@ -169,7 +169,7 @@ all \code{nroots} roots are converged. If $|c_{\rm last}|>100$ for the current r
 matrix, or the symmetry block of the start vector), the Ritz vectors are exact eigenvectors although $|c_{\rm last}|$ need not be
 small, and the correction vector vanishes: it is zero, or less than $1000\,\epsilon$ ($\epsilon$ the machine precision) of its
 norm remains after a sweep of the orthogonalization. Such a vector is not appended (after normalization it would be rounding
-noise lying in the subspace, and the overlap matrix $S$ would become singular); a warning is printed on \code{std::cout}, the
+noise lying in the subspace, and the overlap matrix $S$ would become singular); a warning is printed on \code{std::cout} (once per call), the
 current root is taken as converged and the method goes on with the next root. If the invariant subspace has fewer than
 \code{nroots} eigenvalues, the method continues with a random vector orthogonalized to it (with another warning), as
 \code{lanczos} does; the eigenvalues of the other blocks are then found as well and the lowest \code{nroots} ones of all are
@@ -218,13 +218,14 @@ implicitly given one, built column by column by \code{gemv} on unit vectors (for
 \laheader{davidson.h}
 
 \begin{lareference}
-\lafunc{template <typename T, typename Matrix, typename E, typename G=void (*)(NRVec<T> &)> void block_davidson(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, const char *eivecsfile, int nroots=1, const bool verbose=0, const double eps=LA_precision<normtype>::eigensolver_eps(), const bool incore=1, int maxit=100, const int maxkrylov = 500, G initguess=NULL, const typename LA_traits<T>::normtype *target=NULL, const char trans='n', int blocksize=0)}{
+\lafunc{template <typename T, typename Matrix, typename E, typename G=void (*)(NRVec<T> &), typename K=void (*)(NRVec<T> &)> void block_davidson(const Matrix &bigmat, NRVec<E> &eivals, NRVec<T> *eivecs, const char *eivecsfile, int nroots=1, const bool verbose=0, const double eps=LA_precision<normtype>::eigensolver_eps(), const bool incore=1, int maxit=100, const int maxkrylov = 500, G initguess=NULL, const typename LA_traits<T>::normtype *target=NULL, const char trans='n', int blocksize=0, K kramers=NULL)}{
 Block Davidson method (the method of Davidson \cite{iterative:davidson1975} with the simultaneous expansion of Liu
 \cite{iterative:liu1978}) for the \code{nroots} lowest (or closest to \code{*target}) eigenvalues of a real symmetric or
 complex hermitian matrix, or of a non-symmetric or non-hermitian one (right eigenvectors; left ones by \code{trans}): up to
 \code{blocksize} correction vectors are added to the subspace in each iteration. The argument list is that of
 \code{davidson} with \code{blocksize} appended, so that a call can be switched by changing the name; the differences are
-described below.}
+described below. The optional \code{kramers} is for hermitian matrices with an antiunitary symmetry whose square is $-1$
+(paragraph ``Kramers doublets'' below).}
 \end{lareference}
 
 \paragraph{Differences from \code{davidson}.}
@@ -245,7 +246,7 @@ first start vector; if it takes \code{(NRVec<T> &v, int i)}, it is called for al
 $i=0,\dots,\max(\mathtt{nroots},\mathtt{blocksize})-1$. The vectors need be neither normalized nor orthogonal. The remaining
 start vectors, and replacements of linearly dependent ones, are unit vectors at the lowest diagonal elements (with
 \code{target} at the diagonal elements closest to it). A callback with another signature does not compile. A lambda can
-carry its data, e.g.\ \code{[\&](NRVec<double> \&v, int i)\{v=guesses[i];\}}.
+carry its data, e.g.\ \code{[&](NRVec<double> &v, int i){v=guesses[i];}}.
 \item \code{target}: the roots are chosen and ordered by $|(A-\tau)x|$ instead of $|\lambda-\tau|$, see below.
 \item Memory: with \code{incore=false} the two sets of subspace vectors are in scratch files, but
 $2\max(\mathtt{nroots},\mathtt{blocksize})+2$ vectors are still kept in memory. The storage is released also if the routine is
@@ -379,6 +380,38 @@ one-vector Davidson method with these properties. For a real non-symmetric matri
 dimension 3000, six roots) the numbers were 46 products for \code{davidson} and 44 to 46 for \code{block_davidson}; with
 \code{maxkrylov=40} again 45 to 46, where \code{davidson} failed.
 
+\paragraph{Kramers doublets.} Let the hermitian matrix $A$ commute with an operator $K$ which is antiunitary (antilinear with
+$\langle Ka|Kb\rangle=\langle b|a\rangle$) and fulfils $K^2=-1$, as the time reversal of a system with an odd number of
+electrons. Then $\langle v|Kv\rangle=0$ for every $v$, every eigenvalue is at least doubly degenerate with the orthogonal
+eigenvectors $x$, $Kx$ (a Kramers doublet), and a general solver has to converge both of them, the second one growing only
+from rounding errors when the start vector does not contain it. With the argument \code{kramers}, a function, functor or
+lambda taking \code{(NRVec<T> &v)} which replaces $v$ by $Kv$, every new vector $v$ enters the subspace together with $Kv$,
+whose product with the matrix is $KAv$ and costs no matrix-vector product: the method is a block method with the blocks
+$(v,Kv)$ at the price of one product per block, and the subspace stays invariant to $K$. If $w$ is orthogonal to such a
+subspace, so is $Kw$, so that the partners need no orthogonalization of their own; the new vectors of one block and the
+start vectors are orthogonalized also to the partners of each other. Then
+\begin{itemize}
+\item \code{nroots} counts doublets: \code{eivals[i]} is given once and \code{eivecs[i]} is one normalized eigenvector $x_i$ of
+the doublet; its partner is $Kx_i$, and the returned vectors are orthogonal to each other and to the partners of each other;
+\item \code{blocksize} is the number of products (pairs of vectors) per iteration, while \code{maxkrylov} remains the number
+of vectors of the subspace, two per product;
+\item the matrix must be hermitian (\code{issymmetric()} true) and of even dimension; $K^2=-1$ and $\langle x|Kx\rangle=0$ are
+checked on the first start vector, the commutation with the matrix is \emph{not} checked (it would cost a product).
+\end{itemize}
+In the basis $(v_i,Kv_i)$ of the subspace $K$ maps the coefficients $(c_{2i},c_{2i+1})$ to $(-c_{2i+1}^*,c_{2i}^*)$, and the
+subspace matrix has pairwise equal eigenvalues with arbitrarily mixed eigenvectors inside a doublet, and inside a level of
+several degenerate doublets. One Ritz vector per doublet is chosen by going through the eigenvectors in their order and
+keeping those which do not lie in the span of the kept ones and their partners (threshold $\epsilon^{1/4}$ for the norm of the
+remainder, which loses no doublet for any basis of a degenerate level returned by the diagonalization); the restart keeps
+these vectors and their partners. For real \code{T} the operator is a real orthogonal matrix with $K^2=-1$ commuting with the
+symmetric matrix, e.g.\ the multiplication by $i$ in the real form of a complex hermitian matrix. A lambda as the last
+argument can use a method of the matrix class, e.g.\ \code{[&h](NRVec<complex<double> > &v){h.timereverse(v);}}.
+Measured (random matrices $\left(\begin{smallmatrix}A&B\\-B^*&A^*\end{smallmatrix}\right)$ with hermitian $A$ and antisymmetric
+$B$, residual norms $10^{-8}$): four doublets of a matrix of dimension 400 needed 28 products with \code{kramers} and 56 without
+it (eight roots), six doublets of dimension 600 needed 41 against 82; with levels of two and three degenerate doublets the
+ratio was the same (172 against 315 to 344, 180 against 342 to 359, depending on the block size) and the returned vectors were orthonormal including their partners to
+$10^{-15}$. Without \code{kramers} the routine is unchanged (identical iterations and timing).
+
 %-----------------------------------------------------------------------------------------------------------------------------
 \section{Left and right eigenvectors together}\label{sec:iterative:lrdavidson}
 
@@ -479,7 +512,7 @@ and \code{'t'} yields the complex conjugated eigenvectors). The argument list is
 by \code{laerror}). \code{ghosts} selects the treatment of the spurious copies of
 converged eigenvalues (see below): 0 none, 1 merging of multiple eigenvalues (default), 2 full reorthogonalization. Since
 \code{T} is deduced also from \code{initguess}, a call giving \code{target} or \code{ghosts} has to pass the null pointers with
-their types, e.g.\ \code{(void (*)(NRVec<double> \&))NULL, (const double *)NULL}.}
+their types, e.g.\ \code{(void (*)(NRVec<double> &))NULL, (const double *)NULL}.}
 \end{lareference}
 
 \paragraph{Algorithm.} Plain three-term Lanczos recurrence $w=Av_j-\beta_{j-1}v_{j-1}$, $\alpha_j=v_j\cdot w$,
@@ -854,6 +887,8 @@ right ones, not of norm 1.
 \code{block_davidson}.
 \item \code{block_lanczos} with a \code{target} inside the spectrum converges only if no restart is needed
 (sec.~\ref{sec:iterative:blocklanczos}).
+\item With \code{kramers} the arguments \code{nroots}, \code{eivals} and \code{eivecs} of \code{block_davidson} refer to
+doublets; an operator which does not commute with the matrix is not detected and gives wrong results.
 \item With \code{target} the last roots returned by \code{block_davidson} need not be the closest ones
 (sec.~\ref{sec:iterative:blockdavidson}); ask for a few more roots.
 \item For a real non-symmetric matrix and a real \code{eivals}, \code{davidson} skips complex eigenvalues without converging
