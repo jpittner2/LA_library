@@ -50,6 +50,7 @@ config.log
 *.lo
 libla.la
 libla_debug.la
+.claude
 version.cc
 t
 test
