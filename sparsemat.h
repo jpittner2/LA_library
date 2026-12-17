@@ -125,7 +125,7 @@ public:
         void dealloc(void) {resize(0,0);}
 	void incsize(const SPMatindex n, const SPMatindex m); //increase size without destroying the data
 	void transposeme();
-	const SparseMat transpose() const;
+	const SparseMat transpose(bool conj=false) const; //conj: conjugate transpose
 	void permuteindices(const NRVec<SPMatindex> &p); //for backward compatibility, indices from 0
 	void permuterows(const NRVec<SPMatindex> &p); //for backward compatibility, indices from 0
 	void permutecolumns(const NRVec<SPMatindex> &p); //for backward compatibility, indices from 0
@@ -252,26 +252,28 @@ if(! &rhs) laerror("SparseMat copy constructor with NULL argument");
 }
 
 template <typename T>
-const SparseMat<T> SparseMat<T>::transpose() const
+const SparseMat<T> SparseMat<T>::transpose(bool conj) const
 {
 if(list&&!count) laerror("some inconsistency in SparseMat transpose");
+if(!LA_traits<T>::is_complex()) conj=false;
 SparseMat<T> result;
 result.nn=mm;
 result.mm=nn;
 result.symmetric=symmetric;
-if(result.symmetric) 
+if(result.symmetric && !conj) 
 	{
 	result.list=list;
         if(list) {result.count=count; (*result.count)++;} else result.count=new int(1); //make the matrix defined, but empty and not shared
 	}
-else //really transpose it
+else //really transpose it; a symmetric one keeps its stored elements and is only conjugated
 	{
 	result.count=new int(1);
 	result.list=NULL;
 	matel<T> *l =list;
 	while(l)
 		{
-		result.add(l->col,l->row,l->elem);
+		const T elem= conj? LA_traits<T>::conjugate(l->elem) : l->elem;
+		if(symmetric) result.add(l->row,l->col,elem); else result.add(l->col,l->row,elem);
 		l=l->next;
 		}
 	}

@@ -24,6 +24,7 @@
 #include "la_traits.h"
 #include "laerror.h"
 #include <math.h>
+#include <limits>
 
 namespace LA {
 
@@ -342,8 +343,12 @@ for(i=0,t=1.;i<=n;i++)
 
 //polynom (default) needs about half the matrix multiplications of the horner scheme polynom0 at the same accuracy,
 //1.3-1.5x faster for dense matrices; use horner=true for sparse matrices (stored powers fill in)
+//antihermitean: x is antihermitean (real antisymmetric), and the result is made unitary (orthogonal) to rounding accuracy by the
+//Newton-Schulz iteration u <- u (3 - u^+ u)/2, which converges quadratically to the nearest unitary matrix and needs only
+//products and the conjugate transpose; the truncated series alone is unitary to 1e-15..1e-12, the worse the larger the norm of x.
+//That x is antihermitean is not checked; only a result far from unitary is refused
 template<class T>
-const T exp(const T &x, bool horner=false, int maxpower= -1, int maxtaylor= -1 )
+const T exp(const T &x, bool horner=false, int maxpower= -1, int maxtaylor= -1, bool antihermitean=false)
 {
 int power;
 
@@ -357,6 +362,25 @@ T r= horner?polynom0(x,taylor2):polynom(x,taylor2);
 
 //power the result back
 for(int i=0; i<power; i++) r=r*r;
+
+if(antihermitean)
+	{
+	typedef typename LA_traits<T>::normtype normtype;
+	typedef typename LA_traits<T>::elementtype elementtype;
+	const normtype roundoff=8*std::numeric_limits<normtype>::epsilon()*r.norm(); //of the elements of u^+ u
+	for(normtype errold=1;;)
+		{
+		T d=r.transpose(true)*r;
+		d -= (elementtype)1; //u^+ u - 1
+		const normtype err=d.norm();
+		if(err>=1) laerror("exp() with antihermitean: the result is far from unitary, is the matrix antihermitean?");
+		if(err<=roundoff || err>=errold) break;
+		d *= (elementtype)-0.5;
+		d += (elementtype)1;
+		r=r*d;
+		errold=err;
+		}
+	}
 return r;
 }
 

@@ -255,9 +255,16 @@ operators).
 \lafunc{const T polynom(const T &x, const NRVec<R> &c)}{The same with fewer matrix multiplications at the cost of storing powers $x,\dots,x^m$
 (block summation of Paterson and Stockmeyer, $\sum_i s_i\,(x^m)^i$ with $s_i=\sum_{j<m}c_{im+j}x^j$): $m$ is chosen to minimize the number
 $m-2+2\lfloor N/m\rfloor-[m\,|\,N]$ of multiplications, e.g.\ 5, 8, 13 instead of 8, 16, 32 for $N=8,16,32$; for $N\le4$ calls \code{polynom0}.}
-\lafunc{const T exp(const T &x, bool horner=false, int maxpower= -1, int maxtaylor= -1)}{$\exp(x)$ by scaling and squaring; \code{horner} selects \code{polynom0}
+\lafunc{const T exp(const T &x, bool horner=false, int maxpower= -1, int maxtaylor= -1, bool antihermitean=false)}{$\exp(x)$ by scaling and squaring; \code{horner} selects \code{polynom0}
 or \code{polynom} (default) for the Taylor polynomial. Both give the same accuracy; \code{polynom} is 1.3--1.5 times faster for dense
-matrices (tests with $n=100$--$800$), while for sparse matrices \code{horner=true} is faster, since the stored powers fill in.}
+matrices (tests with $n=100$--$800$), while for sparse matrices \code{horner=true} is faster, since the stored powers fill in.
+With \code{antihermitean} the argument is asserted to be antihermitean (real antisymmetric) and the result is made unitary (orthogonal)
+to rounding accuracy by the Newton--Schulz iteration $U\leftarrow U(3-U\Hc U)/2$, which converges quadratically to the nearest unitary
+matrix; it stops when $\|U\Hc U-1\|$ is at the rounding level or no longer decreases. Without the option the result is unitary only to
+$10^{-15}$--$10^{-12}$ (Frobenius norm of $U\Hc U-1$, growing with the norm of $x$ through the repeated squaring). Only products and
+\code{transpose(true)} of \code{T} are needed; the cost is one product when no correction is necessary and three otherwise, measured
+1.1--1.4 times the time of the plain \code{exp} ($n=50$--$800$). The argument is not checked; only a result far from unitary
+($\|U\Hc U-1\|\ge1$) is refused by \code{laerror}. With a truncated series (\code{maxtaylor}) the result is still unitary, with the error of the truncation.}
 \lafunc{void sincos(T &s, T &c, const T &x, bool horner=false, int maxpower= -1, int maxtaylor= -1)}{$s=\sin x$, $c=\cos x$ simultaneously in real arithmetic
 (doubling formulas instead of squaring); \code{T} also needs \code{operator*=(double)}.}
 \lafunc{NRMat<std::complex<T> > expi(const NRMat<T> &x)}{$\exp(\mathrm{i}x)=\cos x+\mathrm{i}\sin x$ of a real matrix via \code{sincos}.}
