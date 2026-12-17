@@ -5562,6 +5562,37 @@ for(int corder=1; corder>=0; --corder)
 	}
 }
 
+if(0) //fourindex_dense with a stored number of orbitals (nosymmetry, antisymtwoelectronrealdiracAB, antisymtwoelectronrealdirac): get with dimensions into an empty object sets nbas()
+{
+int n;
+cin >>n; //at least 2: the antisymmetric type is empty for 0 and 1 orbital, which cannot be distinguished
+fourindex_dense<nosymmetry,double,int> a(n),a1;
+fourindex_dense<antisymtwoelectronrealdiracAB,double,int> b(n),b1;
+fourindex_dense<antisymtwoelectronrealdirac,double,int> c(n),c1;
+a.randomize(1.);
+b.randomize(1.);
+c.randomize(1.);
+int f=open("fourindex_get_test",O_CREAT|O_TRUNC|O_RDWR,0666);
+a.put(f,true);
+b.put(f,true);
+c.put(f,true);
+NRSMat<double> wrong(n*n+1);
+wrong.put(f,true);
+lseek(f,0,SEEK_SET);
+a1.get(f,true);
+b1.get(f,true);
+c1.get(f,true);
+cout <<"nbas after get: "<<a1.nbas()<<" "<<b1.nbas()<<" "<<c1.nbas()<<" (should be "<<n<<")\n";
+double err=0;
+for(int i=1; i<=n; ++i) for(int j=1; j<=n; ++j) for(int k=1; k<=n; ++k) for(int l=1; l<=n; ++l)
+	err+=abs(a1(i,j,k,l)-a(i,j,k,l))+abs(b1(i,j,k,l)-b(i,j,k,l))+abs(c1(i,j,k,l)-c(i,j,k,l));
+cout <<"error of the elements read "<<err<<endl;
+try {b1.get(f,true); cout <<"ERROR: a matrix of a wrong dimension accepted\n";}
+catch(LAerror &e) {cout <<"matrix of a wrong dimension refused\n";}
+close(f);
+unlink("fourindex_get_test");
+}
+
 if(0) //testbed of the general methods
 {
 int seed;

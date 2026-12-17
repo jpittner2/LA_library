@@ -208,6 +208,8 @@ $((j-1)n+i-1,\,(b-1)n+a-1)$.
 \lafunc{fourindex_dense(); explicit fourindex_dense(const int nnn); explicit fourindex_dense(const int nnn, const NRMat<T> &mat)}{empty; uninitialized; reinterpret \code{mat} (shared).}
 \lafunc{T& operator()(unsigned int i, unsigned int j, unsigned int a, unsigned int b); const T& operator()(...) const}{element access.}
 \lafunc{void resize(const int nnn); unsigned int nbas() const}{dimension.}
+\lafunc{void get(int fd, bool dimensions=1, bool transposed=false, bool orcaformat=false)}{\code{NRMat::get}, which also sets the number of orbitals from the
+dimension read, so that an empty object can be read with \code{dimensions}; \code{laerror} if the dimension is not $n^2\times n^2$.}
 \lafunc{void print(std::ostream &out) const}{print all elements as lines \code{i j a b value}.}
 \end{lareference}
 
@@ -243,6 +245,8 @@ $\alpha$ and $j,b$ $\beta$ indices.
 \lafunc{fourindex_dense(); explicit fourindex_dense(const int n); explicit fourindex_dense(const int n, const NRSMat<T> &data)}{empty; uninitialized; reinterpret \code{data} (shared, dimension checked).}
 \lafunc{T& operator()(unsigned int i, unsigned int j, unsigned int a, unsigned int b); const T& operator()(...) const; void set(unsigned int i, unsigned int j, unsigned int k, unsigned int l, T elem)}{element access.}
 \lafunc{void resize(const int n); unsigned int nbas() const}{dimension.}
+\lafunc{void get(int fd, bool dimensions=1, bool transp=0, bool orcaformat=false)}{\code{NRSMat::get}, which also sets the number of orbitals from the
+dimension read (\code{laerror} if it is not $n^2$).}
 \lafunc{void print(std::ostream &out) const}{print the non-equivalent elements.}
 \end{lareference}
 
@@ -256,6 +260,8 @@ dimension $\binom{n}{2}$ (symmetric matrix of antisymmetric pairs, \code{ASMat_i
 \lafunc{void set(unsigned int i, unsigned int j, unsigned int k, unsigned int l, T elem); void add(unsigned int i, unsigned int j, unsigned int k, unsigned int l, T elem)}{set/increment with the sign from the index order; elements with $i=j$ or $k=l$ are ignored, or raise \code{laerror} if the macro \code{FORBID_NONEXISTENT_ASSIGNMENTS} is defined.}
 \lafunc{void add_unique(unsigned int i, unsigned int j, unsigned int k, unsigned int l, T elem)}{increment only if $(i,j,k,l)$ is the canonical representative ($i>j$, $k>l$, pair $(ij)\ge(kl)$), otherwise do nothing.}
 \lafunc{void resize(const int n); int nbas() const}{dimension.}
+\lafunc{void get(int fd, bool dimensions=1, bool transp=0, bool orcaformat=false)}{\code{NRSMat::get}, which also sets the number of orbitals from the
+dimension read (\code{laerror} if it is not $\binom{n}{2}$).}
 \lafunc{void print(std::ostream &out) const}{print the non-equivalent elements.}
 \end{lareference}
 

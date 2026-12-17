@@ -1202,6 +1202,8 @@ public:
 	unsigned int nbas() const {return nnbas;};	
         fourindex_dense(): NRMat<T>() {nnbas=0;};
 	void resize(const int nnn) {nnbas=nnn; (*this).NRMat<T>::resize(nnbas*nnbas,nnbas*nnbas);};
+	//get sets also the number of orbitals from the dimension of the matrix read
+	void get(int fd, bool dimensions=1, bool transposed=false, bool orcaformat=false) {NRMat<T>::get(fd,dimensions,transposed,orcaformat); nnbas=(unsigned int)(std::sqrt((double)(*this).nrows())+.5); if((int)(nnbas*nnbas)!=(*this).nrows() || (*this).nrows()!=(*this).ncols()) laerror("matrix dimension does not fit fourindex_dense nosymmetry in get");};
         explicit fourindex_dense(const int nnn): NRMat<T>(nnn*nnn,nnn*nnn) {nnbas=nnn;};
         explicit fourindex_dense(const int nnn, const NRMat<T> &mat): NRMat<T>(mat) {nnbas=nnn;};
 
@@ -1278,6 +1280,8 @@ public:
 	unsigned int nbas() const {return nnbas;};
         fourindex_dense(): NRSMat<T>() {nnbas=0;};
 	void resize(const int n) {nnbas=n; (*this).NRSMat<T>::resize(nnbas*nnbas);};
+	//get sets also the number of orbitals from the dimension of the matrix read
+	void get(int fd, bool dimensions=1, bool transp=0, bool orcaformat=false) {NRSMat<T>::get(fd,dimensions,transp,orcaformat); nnbas=(unsigned int)(std::sqrt((double)(*this).nrows())+.5); if((int)(nnbas*nnbas)!=(*this).nrows()) laerror("matrix dimension does not fit fourindex_dense antisymtwoelectronrealdiracAB in get");};
         explicit fourindex_dense(const int n): NRSMat<T>(n*n) {nnbas=n;};
         explicit fourindex_dense(const int n, const NRSMat<T>&data): NRSMat<T>(data) {nnbas=n; if(data.nrows()!=n*n) laerror("data size mismatch in fourindex_dense antisymtwoelectronrealdiracAB constructor");};
 
@@ -1398,6 +1402,8 @@ public:
 	void add_unique(unsigned int i, unsigned int j, unsigned int k, unsigned int l, T elem);
 	const T operator() (unsigned int i, unsigned int j, unsigned int k, unsigned int l) const;
 	void resize(const int n) {nnbas=n; (*this).NRSMat<T>::resize(n*(n-1)/2);};
+	//get sets also the number of orbitals from the dimension of the matrix read (an empty matrix leaves 0 or 1 orbital as it was)
+	void get(int fd, bool dimensions=1, bool transp=0, bool orcaformat=false) {NRSMat<T>::get(fd,dimensions,transp,orcaformat); if(nnbas*(nnbas-1)/2!=(*this).nrows()) {nnbas=(int)(std::sqrt(2.*(*this).nrows())+1); if(nnbas*(nnbas-1)/2!=(*this).nrows()) laerror("matrix dimension does not fit fourindex_dense antisymtwoelectronrealdirac in get");}};
         void print(std::ostream &out) const
                 {
                 unsigned int i,j,k,l;
