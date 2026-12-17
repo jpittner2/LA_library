@@ -5524,6 +5524,44 @@ try {NRMat<double> u=exp(k,false,-1,-1,true); cout <<"ERROR: a general matrix wa
 catch(LAerror &e) {cout <<"general matrix refused\n";}
 }
 
+if(0) //generalized diagonalize with singularity_thr: singular metric of a given rank, against the regular problem in an orthonormal basis of its range
+{
+int n,rank;
+double thr;
+cin >>n >>rank >>thr; //e.g. 12 7 1e-10
+typedef complex<double> C;
+NRMat<C> y(n,rank);
+y.randomize(1.);
+NRMat<C> b=y*y.transpose(true);
+NRMat<C> a(n,n);
+a.randomize(1.);
+a=a+a.transpose(true);
+//reference
+NRMat<C> q(b);
+NRVec<double> s(n);
+diagonalize(q,s);
+q=q.submatrix(0,n-1,n-rank,n-1);
+NRMat<C> ar=q.transpose(true)*(a*q), br=q.transpose(true)*(b*q);
+NRVec<double> wr(rank);
+cout <<"LAPACK path returns "<<diagonalize(ar,wr,true,true,0,&br)<<endl;
+//dense and packed storage, eigenvectors in columns and in rows
+for(int corder=1; corder>=0; --corder)
+	{
+	NRMat<C> c(a),bb(b),v(n,n);
+	NRSMat<C> as(a),bs(b);
+	NRVec<double> w(n),ws(n);
+	int nkept=diagonalize(c,w,true,corder,0,&bb,1,thr);
+	int nkepts=diagonalize(as,ws,&v,corder,0,&bs,1,thr);
+	if(!corder) {c=c.transpose(true); v=v.transpose(true);}
+	double err=0;
+	for(int i=0; i<rank && i<nkept; ++i) err+=abs(w[i]-wr[i]);
+	NRMat<C> sc=c.transpose(true)*(b*c), hc=c.transpose(true)*(a*c);
+	for(int i=0; i<nkept; ++i) {sc(i,i)-=1.; hc(i,i)-=w[i];}
+	cout <<"corder "<<corder<<": kept "<<nkept<<" "<<nkepts<<" of "<<n<<", eigenvalue error "<<err<<", |c^+ b c - 1| "<<sc.norm()<<", |c^+ a c - w| "<<hc.norm()
+		<<", packed: eigenvalue difference "<<(ws-w).norm()<<", b unchanged "<<(bb-b).norm()<<endl;
+	}
+}
+
 if(0) //testbed of the general methods
 {
 int seed;

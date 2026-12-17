@@ -156,8 +156,8 @@ extern void linear_solve(NRMat<T> &a, NRMat<T> *b, T *det=0,int n=0); /*solve Ax
 extern void linear_solve(NRSMat<T> &a, NRMat<T> *b, T *det=0, int n=0); /*solve Ax^T=b^T (b is nrhs x n) */\
 extern void linear_solve(NRMat<T> &a, NRVec<T> &b, T *det=0, int n=0); \
 extern void linear_solve(NRSMat<T> &a, NRVec<T> &b, T *det=0, int n=0); \
-extern void diagonalize(NRMat<T> &a, NRVec<LA_traits<T>::normtype> &w, const bool eivec=1, const bool corder=1, int n=0, NRMat<T> *b=NULL, const int itype=1); \
-extern void diagonalize(NRSMat<T> &a, NRVec<LA_traits<T>::normtype> &w, NRMat<T> *v, const bool corder=1, int n=0, NRSMat<T> *b=NULL, const int itype=1);\
+extern int diagonalize(NRMat<T> &a, NRVec<LA_traits<T>::normtype> &w, const bool eivec=1, const bool corder=1, int n=0, NRMat<T> *b=NULL, const int itype=1, const LA_traits<T>::normtype singularity_thr=0); /*with b and singularity_thr>0: eigenvectors of b with eigenvalues <= singularity_thr times the largest one are removed (itype 1 only); returns the number of eigenpairs found (n if nothing is removed)*/ \
+extern int diagonalize(NRSMat<T> &a, NRVec<LA_traits<T>::normtype> &w, NRMat<T> *v, const bool corder=1, int n=0, NRSMat<T> *b=NULL, const int itype=1, const LA_traits<T>::normtype singularity_thr=0);\
 extern void singular_decomposition(NRMat<T> &a, NRMat<T> *u, NRVec<LA_traits<T>::normtype> &s, NRMat<T> *v, const bool vnotdagger=0, int m=0, int n=0); \
 
 /*NOTE!!! all versions of diagonalize DESTROY A and generalized diagonalize also B matrix */

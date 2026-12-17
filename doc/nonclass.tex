@@ -158,14 +158,21 @@ Eigenvalues are always returned in \textbf{ascending order} (LAPACK). Only the \
 (row index ${}\ge{}$ column index) of an \code{NRMat} is referenced (verified); \code{NRSMat} stores only that
 triangle and is interpreted as hermitian (sec.~\ref{sec:smat:hermitian}).
 \begin{lareference}
-\lafunc{void diagonalize(NRMat<T> &a, NRVec<typename LA_traits<T>::normtype> &w, const bool eivec=1, const bool corder=1, int n=0, NRMat<T> *b=NULL, const int itype=1)}{Eigenvalues
+\lafunc{int diagonalize(NRMat<T> &a, NRVec<typename LA_traits<T>::normtype> &w, const bool eivec=1, const bool corder=1, int n=0, NRMat<T> *b=NULL, const int itype=1, const typename LA_traits<T>::normtype singularity\_thr=0)}{Eigenvalues
 \code{w} (size must equal \code{a.nrows()}) and, if \code{eivec}, eigenvectors stored in \code{a} (columns for \code{corder=1}, see table~\ref{tab:nonclass:eivec})
 of a real symmetric or complex hermitian matrix (\code{dsyev}/\code{zheev}). If \code{b} is given, the generalized problem with positive definite $B$
 is solved (\code{dsygv}/\code{zhegv}): \code{itype=1}: $A x=\lambda B x$, \code{itype=2}: $A B x=\lambda x$, \code{itype=3}: $B A x=\lambda x$;
-eigenvectors are $B$-normalized ($x\Hc B x=1$ for \code{itype} 1, 2), \code{b} is overwritten by its Cholesky factor.}
-\lafunc{void diagonalize(NRSMat<T> &a, NRVec<typename LA_traits<T>::normtype> &w, NRMat<T> *v, const bool corder=1, int n=0, NRSMat<T> *b=NULL, const int itype=1)}{The same for packed
+eigenvectors are $B$-normalized ($x\Hc B x=1$ for \code{itype} 1, 2), \code{b} is overwritten by its Cholesky factor.
+With \code{b} and \code{singularity\_thr}${}>0$ a positive semidefinite (singular or nearly singular) $B$ is allowed (\code{itype=1} only):
+by canonical orthogonalization the eigenvectors of $B$ with eigenvalues not above \code{singularity\_thr} times the largest one are removed
+and the problem is solved in the rest of the space, $X\Hc A X\,c=\lambda c$ with $X=U s^{-1/2}$, $x=Xc$. The return value is the number of
+eigenpairs found (their eigenvalues ascending, $x\Hc B x=1$); the remaining eigenvalues and eigenvectors up to $n$ are set to zero. In this mode
+both triangles of \code{a} and \code{b} are used, \code{b} is not changed, and a $B$ with an eigenvalue below $-{}$\code{singularity\_thr} times
+the largest one is refused. The cost is two ordinary diagonalizations and three products, measured 1.8--2.0 times the time of \code{dsygv}
+($n=100$--$1600$). Without removal ($\code{singularity\_thr}=0$, the default, or no \code{b}) the LAPACK routines are used as before and $n$ is returned.}
+\lafunc{int diagonalize(NRSMat<T> &a, NRVec<typename LA_traits<T>::normtype> &w, NRMat<T> *v, const bool corder=1, int n=0, NRSMat<T> *b=NULL, const int itype=1, const typename LA_traits<T>::normtype singularity\_thr=0)}{The same for packed
 storage (\code{dspev}/\code{zhpev}, \code{dspgv}/\code{zhpgv}); eigenvectors go to \code{*v} (square, at least $n\times n$) or are not computed if \code{v==NULL}.
-\code{a} (and \code{b}) are destroyed.}
+\code{a} (and \code{b}) are destroyed; with \code{singularity\_thr}${}>0$ the problem is solved through dense copies and \code{a}, \code{b} are kept.}
 \lafunc{void diagonalize3(NRVec<double> &d, NRVec<double> &d1, NRMat<double> *v, const bool corder=1, int n0=0)}{(also for \code{float}) Real symmetric tridiagonal matrix
 (\code{dsteqr}) with diagonal \code{d} and sub-diagonal \code{d1} (size ${}\ge n-1$). On return \code{d} holds the eigenvalues (ascending), \code{d1} is destroyed,
 \code{*v} (exactly $n\times n$) the eigenvectors. \code{n0>0} uses only the first \code{n0} elements. Used by \code{lanczos} (chapter~\ref{ch:iterative}).}

@@ -1200,9 +1200,63 @@ extern "C" void FORNAME(ssygv)(const FINT *ITYPE, const char *JOBZ, const char *
                 float *A, const FINT *LDA, float *B, const FINT *LDB, float *W, float *WORK, const FINT *LWORK, FINT *INFO);
 
 
+//generalized eigenproblem A x = lambda B x with a positive semidefinite B by canonical orthogonalization: the eigenvectors of B with
+//eigenvalues not above singularity_thr times the largest one are removed and the problem is solved in the rest of the space.
+//Returns the number of eigenpairs found; the remaining eigenvalues and eigenvectors (up to n) are set to zero.
+//Both triangles of a and b are used, b is not changed
+template<typename T>
+static int diagonalize_thr(NRMat<T> &a, NRVec<typename LA_traits<T>::normtype> &w, const bool eivec, const bool corder, const int n,
+		const NRMat<T> &b, const typename LA_traits<T>::normtype singularity_thr, const int itype)
+{
+	typedef typename LA_traits<T>::normtype normtype;
+	if(itype!=1) laerror("diagonalize() with a threshold is implemented only for itype 1");
+	const bool whole = n==a.nrows();
+
+	NRMat<T> u = n==b.nrows() && n==b.ncols() ? b : b.submatrix(0,n-1,0,n-1);
+	NRVec<normtype> s(n);
+	diagonalize(u,s); //ascending eigenvalues, eigenvectors in columns
+	if(s[0] < -singularity_thr*s[n-1]) laerror("B matrix is not positive semidefinite in diagonalize()");
+	int nkept=0;
+	while(nkept<n && s[n-1-nkept] > singularity_thr*s[n-1]) ++nkept;
+
+	w.copyonwrite();
+	for(int k=0; k<n; ++k) w[k]=0;
+	NRMat<T> c(n,n);
+	c.clear();
+	if(nkept)
+		{
+		NRMat<T> x=u.submatrix(0,n-1,n-nkept,n-1); //x = u s^{-1/2}, x^+ b x = 1
+		NRVec<T> d(nkept);
+		for(int k=0; k<nkept; ++k) d[k]=1/std::sqrt(s[n-nkept+k]);
+		x.diagmultr(d);
+		NRMat<T> ap=x.transpose(true)*((whole ? a : a.submatrix(0,n-1,0,n-1))*x);
+		NRVec<normtype> wp(nkept);
+		diagonalize(ap,wp,eivec);
+		for(int k=0; k<nkept; ++k) w[k]=wp[k];
+		if(eivec) c.storesubmatrix(0,0,x*ap);
+		}
+	if(eivec)
+		{
+		if(!corder) c=c.transpose(true);
+		if(whole) a=c; else a.storesubmatrix(0,0,c);
+		}
+	return nkept;
+}
+
+template<typename T>
+static int diagonalize_thr(NRSMat<T> &a, NRVec<typename LA_traits<T>::normtype> &w, NRMat<T> *v, const bool corder, const int n,
+		const NRSMat<T> &b, const typename LA_traits<T>::normtype singularity_thr, const int itype)
+{
+	NRMat<T> aa(a);
+	const int nkept=diagonalize_thr(aa,w,v!=NULL,corder,n,NRMat<T>(b),singularity_thr,itype);
+	if(v) v->storesubmatrix(0,0, n==aa.nrows() ? aa : aa.submatrix(0,n-1,0,n-1));
+	return nkept;
+}
+
+
 // a will contain eigenvectors (columns if corder==1), w eigenvalues
-void diagonalize(NRMat<double> &a, NRVec<double> &w, const bool eivec, 
-		const bool corder, int n, NRMat<double> *b, const int itype)
+int diagonalize(NRMat<double> &a, NRVec<double> &w, const bool eivec, 
+		const bool corder, int n, NRMat<double> *b, const int itype, const double singularity_thr)
 {
 	FINT m = a.nrows();
 	if (m != a.ncols()) laerror("diagonalize() call with non-square matrix");
@@ -1211,6 +1265,7 @@ void diagonalize(NRMat<double> &a, NRVec<double> &w, const bool eivec,
 	if(n==0) n=m;
 	if(n<0||n>m) laerror("actual dimension out of range in diagonalize");
 	if(b) if(n>b->nrows() || n> b->ncols()) laerror("wrong B matrix dimension in diagonalize");
+	if(b && singularity_thr>0) return diagonalize_thr(a,w,eivec,corder,n,*b,singularity_thr,itype);
 
 	a.copyonwrite();
 	w.copyonwrite();
@@ -1252,10 +1307,11 @@ void diagonalize(NRMat<double> &a, NRVec<double> &w, const bool eivec,
 
 	if (r < 0) laerror("illegal argument in sygv/syev in diagonalize()");
 	if (r > 0) laerror("convergence problem in sygv/syev in diagonalize()");
+	return n;
 }
 
-void diagonalize(NRMat<float> &a, NRVec<float> &w, const bool eivec, 
-		const bool corder, int n, NRMat<float> *b, const int itype)
+int diagonalize(NRMat<float> &a, NRVec<float> &w, const bool eivec, 
+		const bool corder, int n, NRMat<float> *b, const int itype, const float singularity_thr)
 {
 	FINT m = a.nrows();
 	if (m != a.ncols()) laerror("diagonalize() call with non-square matrix");
@@ -1264,6 +1320,7 @@ void diagonalize(NRMat<float> &a, NRVec<float> &w, const bool eivec,
 	if(n==0) n=m;
 	if(n<0||n>m) laerror("actual dimension out of range in diagonalize");
 	if(b) if(n>b->nrows() || n> b->ncols()) laerror("wrong B matrix dimension in diagonalize");
+	if(b && singularity_thr>0) return diagonalize_thr(a,w,eivec,corder,n,*b,singularity_thr,itype);
 
 	a.copyonwrite();
 	w.copyonwrite();
@@ -1305,6 +1362,7 @@ void diagonalize(NRMat<float> &a, NRVec<float> &w, const bool eivec,
 
 	if (r < 0) laerror("illegal argument in sygv/syev in diagonalize()");
 	if (r > 0) laerror("convergence problem in sygv/syev in diagonalize()");
+	return n;
 }
 
 
@@ -1321,8 +1379,8 @@ extern "C" void FORNAME(chegv)(const FINT *ITYPE, const char *JOBZ, const char *
 
 
 // a will contain eigenvectors (columns if corder==1), w eigenvalues
-void diagonalize(NRMat<std::complex<double> > &a, NRVec<double> &w, const bool eivec, 
-		const bool corder, int n, NRMat<std::complex<double> > *b, const int itype)
+int diagonalize(NRMat<std::complex<double> > &a, NRVec<double> &w, const bool eivec, 
+		const bool corder, int n, NRMat<std::complex<double> > *b, const int itype, const double singularity_thr)
 {
 	FINT m = a.nrows();
 	if (m != a.ncols()) laerror("diagonalize() call with non-square matrix");
@@ -1331,6 +1389,7 @@ void diagonalize(NRMat<std::complex<double> > &a, NRVec<double> &w, const bool e
 	if(n==0) n=m;
 	if(n<0||n>m) laerror("actual dimension out of range in diagonalize");
 	if(b) if(n>b->nrows() || n> b->ncols()) laerror("wrong B matrix dimension in diagonalize");
+	if(b && singularity_thr>0) return diagonalize_thr(a,w,eivec,corder,n,*b,singularity_thr,itype);
 
 	a.copyonwrite();
 	w.copyonwrite();
@@ -1373,10 +1432,11 @@ void diagonalize(NRMat<std::complex<double> > &a, NRVec<double> &w, const bool e
 
 	if (r < 0) laerror("illegal argument in hegv/heev in diagonalize()");
 	if (r > 0) laerror("convergence problem in hegv/heev in diagonalize()");
+	return n;
 }
 
-void diagonalize(NRMat<std::complex<float> > &a, NRVec<float> &w, const bool eivec, 
-		const bool corder, int n, NRMat<std::complex<float> > *b, const int itype)
+int diagonalize(NRMat<std::complex<float> > &a, NRVec<float> &w, const bool eivec, 
+		const bool corder, int n, NRMat<std::complex<float> > *b, const int itype, const float singularity_thr)
 {
 	FINT m = a.nrows();
 	if (m != a.ncols()) laerror("diagonalize() call with non-square matrix");
@@ -1385,6 +1445,7 @@ void diagonalize(NRMat<std::complex<float> > &a, NRVec<float> &w, const bool eiv
 	if(n==0) n=m;
 	if(n<0||n>m) laerror("actual dimension out of range in diagonalize");
 	if(b) if(n>b->nrows() || n> b->ncols()) laerror("wrong B matrix dimension in diagonalize");
+	if(b && singularity_thr>0) return diagonalize_thr(a,w,eivec,corder,n,*b,singularity_thr,itype);
 
 	a.copyonwrite();
 	w.copyonwrite();
@@ -1427,6 +1488,7 @@ void diagonalize(NRMat<std::complex<float> > &a, NRVec<float> &w, const bool eiv
 
 	if (r < 0) laerror("illegal argument in hegv/heev in diagonalize()");
 	if (r > 0) laerror("convergence problem in hegv/heev in diagonalize()");
+	return n;
 }
 
 
@@ -1443,8 +1505,8 @@ extern "C" void FORNAME(sspgv)(const FINT *ITYPE, const char *JOBZ, const char *
 
 
 // v will contain eigenvectors, w eigenvalues
-void diagonalize(NRSMat<double> &a, NRVec<double> &w, NRMat<double> *v,
-		const bool corder, int n, NRSMat<double> *b, const int itype)
+int diagonalize(NRSMat<double> &a, NRVec<double> &w, NRMat<double> *v,
+		const bool corder, int n, NRSMat<double> *b, const int itype, const double singularity_thr)
 {
 	if(n<=0) n = a.nrows();
 	if (v) if (v->nrows() != v ->ncols() || n > v->nrows() || n > a.nrows())
@@ -1452,6 +1514,7 @@ void diagonalize(NRSMat<double> &a, NRVec<double> &w, NRMat<double> *v,
 	if (n==a.nrows() && n != w.size() || n>w.size()) laerror("inconsistent dimension of eigenvalue vector");
 
 	if(b) if(n>b->nrows() || n> b->ncols()) laerror("wrong B matrix dimension in diagonalize");
+	if(b && singularity_thr>0) return diagonalize_thr(a,w,v,corder,n,*b,singularity_thr,itype);
 
 	a.copyonwrite();
 	w.copyonwrite();
@@ -1478,10 +1541,11 @@ void diagonalize(NRSMat<double> &a, NRVec<double> &w, NRMat<double> *v,
 
 	if (r < 0) laerror("illegal argument in spgv/spev in diagonalize()");
 	if (r > 0) laerror("convergence problem in spgv/spev in diagonalize()");
+	return n;
 }
 
-void diagonalize(NRSMat<float> &a, NRVec<float> &w, NRMat<float> *v,
-		const bool corder, int n, NRSMat<float> *b, const int itype)
+int diagonalize(NRSMat<float> &a, NRVec<float> &w, NRMat<float> *v,
+		const bool corder, int n, NRSMat<float> *b, const int itype, const float singularity_thr)
 {
 	if(n<=0) n = a.nrows();
 	if (v) if (v->nrows() != v ->ncols() || n > v->nrows() || n > a.nrows())
@@ -1489,6 +1553,7 @@ void diagonalize(NRSMat<float> &a, NRVec<float> &w, NRMat<float> *v,
 	if (n==a.nrows() && n != w.size() || n>w.size()) laerror("inconsistent dimension of eigenvalue vector");
 
 	if(b) if(n>b->nrows() || n> b->ncols()) laerror("wrong B matrix dimension in diagonalize");
+	if(b && singularity_thr>0) return diagonalize_thr(a,w,v,corder,n,*b,singularity_thr,itype);
 
 	a.copyonwrite();
 	w.copyonwrite();
@@ -1515,6 +1580,7 @@ void diagonalize(NRSMat<float> &a, NRVec<float> &w, NRMat<float> *v,
 
 	if (r < 0) laerror("illegal argument in spgv/spev in diagonalize()");
 	if (r > 0) laerror("convergence problem in spgv/spev in diagonalize()");
+	return n;
 }
 
 
@@ -1530,8 +1596,8 @@ extern "C" void FORNAME(chpgv)(const FINT *ITYPE, const char *JOBZ, const char *
 
 
 // v will contain eigenvectors, w eigenvalues
-void diagonalize(NRSMat<std::complex<double> > &a, NRVec<double> &w, NRMat<std::complex<double> > *v,
-		const bool corder, int n, NRSMat<std::complex<double> > *b, const int itype)
+int diagonalize(NRSMat<std::complex<double> > &a, NRVec<double> &w, NRMat<std::complex<double> > *v,
+		const bool corder, int n, NRSMat<std::complex<double> > *b, const int itype, const double singularity_thr)
 {
 	if(n<=0) n = a.nrows();
 	if (v) if (v->nrows() != v ->ncols() || n > v->nrows() || n > a.nrows())
@@ -1539,6 +1605,7 @@ void diagonalize(NRSMat<std::complex<double> > &a, NRVec<double> &w, NRMat<std::
 	if (n==a.nrows() && n != w.size() || n>w.size()) laerror("inconsistent dimension of eigenvalue vector");
 
 	if(b) if(n>b->nrows() || n> b->ncols()) laerror("wrong B matrix dimension in diagonalize");
+	if(b && singularity_thr>0) return diagonalize_thr(a,w,v,corder,n,*b,singularity_thr,itype);
 
 	a.copyonwrite();
 	w.copyonwrite();
@@ -1567,10 +1634,11 @@ void diagonalize(NRSMat<std::complex<double> > &a, NRVec<double> &w, NRMat<std::
 
 	if (r < 0) laerror("illegal argument in hpgv/hpev in diagonalize()");
 	if (r > 0) laerror("convergence problem in hpgv/hpev in diagonalize()");
+	return n;
 }
 
-void diagonalize(NRSMat<std::complex<float> > &a, NRVec<float> &w, NRMat<std::complex<float> > *v,
-		const bool corder, int n, NRSMat<std::complex<float> > *b, const int itype)
+int diagonalize(NRSMat<std::complex<float> > &a, NRVec<float> &w, NRMat<std::complex<float> > *v,
+		const bool corder, int n, NRSMat<std::complex<float> > *b, const int itype, const float singularity_thr)
 {
 	if(n<=0) n = a.nrows();
 	if (v) if (v->nrows() != v ->ncols() || n > v->nrows() || n > a.nrows())
@@ -1578,6 +1646,7 @@ void diagonalize(NRSMat<std::complex<float> > &a, NRVec<float> &w, NRMat<std::co
 	if (n==a.nrows() && n != w.size() || n>w.size()) laerror("inconsistent dimension of eigenvalue vector");
 
 	if(b) if(n>b->nrows() || n> b->ncols()) laerror("wrong B matrix dimension in diagonalize");
+	if(b && singularity_thr>0) return diagonalize_thr(a,w,v,corder,n,*b,singularity_thr,itype);
 
 	a.copyonwrite();
 	w.copyonwrite();
@@ -1606,6 +1675,7 @@ void diagonalize(NRSMat<std::complex<float> > &a, NRVec<float> &w, NRMat<std::co
 
 	if (r < 0) laerror("illegal argument in hpgv/hpev in diagonalize()");
 	if (r > 0) laerror("convergence problem in hpgv/hpev in diagonalize()");
+	return n;
 }
 
 
