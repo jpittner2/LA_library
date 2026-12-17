@@ -505,6 +505,13 @@ always exact (default).}
 \lafunc{virtual NRVec<T> step(const NRVec<T> &g, const NRSMat<T> &B, const T delta) =0}{Step within the trust region.}
 \lafunc{virtual bool saddle() const}{Searching for a saddle point: steps are always taken and the radius is controlled by the
 quality of the model only. Default \code{false}.}
+\lafunc{template<typename T> NRVec<T> trustregion_eigenstep(const NRVec<T> &g, const NRSMat<T> &B, const T delta)}{Exact
+solution $p$ of the trust-region subproblem $\min\, g\cdot p+\frac12p\cdot Bp$, $|p|\le\Delta$, in the eigenbasis of $B$ (Mor\'e and Sorensen):
+the Newton step if $B$ is positive definite and the step is inside the region, otherwise $p(\mu)=-(B+\mu)^{-1}g$ with
+$\mu>-\lambda_{\min}$ from $|p(\mu)|=\Delta$; the hard case ($g$ orthogonal to the lowest eigenvectors) is completed along the
+lowest eigenvector. $B$ may be indefinite or singular. One diagonalization of $B$. It is the step of \code{TrustRegion_Optimizer}
+with \code{TR_EIGEN}, and can be called directly by programs which have their own model Hessian and control of the radius.
+Instantiated for \code{double} and \code{float}.}
 \lafunc{template<typename T> optresult<T> trustregion_minimize(const char *name, trustregion_step<T> &stepper, const OptProblem<T> *o, NRVec<T> &x, const trustregion_hyperparameters<T> &hp, hyperparameters<T> *achieved)}{Common
 driver. For minimization: radius control by \cite{optimize:nocedal2006} alg.~4.1 (ratio $<0.25$: $\Delta=|p|/4$; ratio $>0.75$
 and step on the boundary: $\Delta=\min(2\Delta,\Delta_{\max})$); if the predicted change is below the rounding errors of $f$,

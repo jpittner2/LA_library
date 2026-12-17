@@ -5593,6 +5593,51 @@ close(f);
 unlink("fourindex_get_test");
 }
 
+if(0) //trustregion_eigenstep called directly: optimality conditions of the subproblem min g.p + p.B.p/2, |p| <= delta, for an indefinite B
+{
+int n;
+double delta;
+cin >>n >>delta; //e.g. 20 0.5; a large delta with a positive definite B gives the Newton step
+for(int definite=0; definite<2; ++definite)
+	{
+	NRSMat<double> B(n);
+	B.randomize(1.);
+	if(definite) {NRMat<double> b(B); B=NRSMat<double>(b*b); for(int i=0; i<n; ++i) B(i,i)+=0.1;}
+	NRVec<double> g(n);
+	g.randomize(1.);
+	NRVec<double> p=trustregion_eigenstep(g,B,delta);
+	NRSMat<double> Bc(B);
+	NRVec<double> lam(n);
+	diagonalize(Bc,lam,(NRMat<double> *)NULL);
+	NRVec<double> r=B*p+g; //must be -mu p with mu >= max(0,-lambda_min), and mu=0 inside the region
+	double mu= -(r*p)/(p*p);
+	r.axpy(mu,p);
+	double q=g*p+0.5*(p*(B*p));
+	//the model must not be lower at random points of the ball
+	int nlower=0;
+	for(int k=0; k<1000; ++k)
+		{
+		NRVec<double> x(n);
+		x.randomize(1.);
+		x*= delta*pow(RANDDOUBLE(),1./n)/x.norm();
+		if(g*x+0.5*(x*(B*x)) < q-1e-12) ++nlower;
+		}
+	cout <<(definite?"positive definite":"indefinite")<<" B, lowest eigenvalue "<<lam[0]<<": |p| = "<<p.norm()<<" (delta "<<delta<<"), mu = "<<mu
+		<<" (must be >= "<<max(0.,-lam[0])<<"), |(B+mu)p+g| = "<<r.norm()<<", model value "<<q<<", random points below it: "<<nlower<<endl;
+	}
+//hard case: g orthogonal to the lowest eigenvector
+{
+NRSMat<double> B(n);
+B.clear();
+for(int i=0; i<n; ++i) B(i,i)= i-1.; //lowest eigenvalue -1 along e_0
+NRVec<double> g(n);
+g.randomize(1e-3);
+g[0]=0;
+NRVec<double> p=trustregion_eigenstep(g,B,delta);
+cout <<"hard case: |p| = "<<p.norm()<<" (delta "<<delta<<"), component along the lowest eigenvector "<<p[0]<<", |(B+1)p+g| = "<<(B*p+p+g).norm()<<endl;
+}
+}
+
 if(0) //testbed of the general methods
 {
 int seed;

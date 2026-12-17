@@ -535,6 +535,11 @@ template<typename T>
 optresult<T> trustregion_minimize(const char *name, trustregion_step<T> &stepper, const OptProblem<T> *o, NRVec<T> &x, const trustregion_hyperparameters<T> &hp, hyperparameters<T> *achieved);
 
 
+//exact solution p of the trust-region subproblem min g.p + 1/2 p.B.p, |p| <= delta, in the eigenbasis of B (More & Sorensen, SIAM J. Sci. Stat. Comput. 4, 553 (1983));
+//B may be indefinite or singular, the hard case is treated; usable on its own by programs with their own model Hessian and radius control
+template<typename T>
+NRVec<T> trustregion_eigenstep(const NRVec<T> &g, const NRSMat<T> &B, const T delta);
+
 //trust-region Newton or quasi-Newton minimization; subproblem solved exactly in the eigenbasis of B (More & Sorensen, SIAM J. Sci. Stat. Comput. 4, 553 (1983)),
 //or approximately by truncated conjugate gradients (Steihaug, SIAM J. Numer. Anal. 20, 626 (1983)), which avoids the O(n^3) diagonalization for large n
 enum TR_subproblem {TR_EIGEN, TR_STEIHAUG};
