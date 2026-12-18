@@ -241,6 +241,19 @@ extern void gdiagonalize(NRMat<std::complex<float> > &a, NRVec<float> &wr, NRVec
                 NRMat<std::complex<float> > *vl=NULL, NRMat<std::complex<float> > *vr=NULL, const bool corder=1, int n=0, const int sorttype=0, const int biorthonormalize=0,
                 NRMat<std::complex<float> > *b=NULL, NRVec<std::complex<float> > *beta=NULL);
 
+//Joint approximate diagonalization of real symmetric matrices A_k of the same dimension n by one orthogonal matrix U:
+//maximizes f = sum_k sum_i (U^T A_k U)_ii^2, i.e. minimizes the off-diagonal elements, by sweeps of Jacobi rotations with the
+//closed-form angle (J.-F. Cardoso, A. Souloumiac, SIAM J. Matrix Anal. Appl. 17, 161 (1996)). In quantum chemistry it is the
+//localization of orbitals (C. Edmiston, K. Ruedenberg, Rev. Mod. Phys. 35, 457 (1963)): Foster-Boys with the three dipole
+//matrices, Pipek-Mezey with the matrices of the atomic populations.
+//a: the matrices, on return U^T A_k U
+//u: NULL, or a matrix with n columns: the rotations are applied to its columns, u <- u U (a unit matrix gives U)
+//tol: absolute tolerance, converged when one sweep increases f by no more than tol (tol=0: until no rotation exceeds the rounding errors)
+//returns the number of sweeps; laerror if not converged in maxsweeps
+//explicitly instantiated for double and float
+template<typename T>
+extern int joint_diagonalize(NRVec<NRSMat<T> > &a, NRMat<T> *u, const T tol, const int maxsweeps=100);
+
 //diagonalization of symmetric real tridiagonal matrix
 extern void diagonalize3(NRVec<double> &d, NRVec<double> &d1, NRMat<double> *v, const bool corder=1, int n0=0);
 extern void diagonalize3(NRVec<float> &d, NRVec<float> &d1, NRMat<float> *v, const bool corder=1, int n0=0);

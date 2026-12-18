@@ -61,7 +61,7 @@ Function & Available for \\
 \texttt{trace2(NRMat,NRMat)}, \texttt{linear\_solve\_x}, \texttt{multiply\_by\_inverse}, \texttt{MatrixNorm}, \texttt{CondNumber} & \texttt{double}, \texttt{float}, \texttt{complex<double>}, \texttt{complex<float>} \\
 \texttt{gdiagonalize} & real matrix (real or complex eigenvector storage), complex matrix \\
 \texttt{trace2} with \texttt{NRSMat} & \texttt{double}, \texttt{float}, \texttt{complex<double>}, \texttt{complex<float>} (hermitian) \\
-\texttt{diagonalize3}, \texttt{realmatrixfunction}, \texttt{complexmatrixfunction},
+\texttt{diagonalize3}, \texttt{joint\_diagonalize}, \texttt{realmatrixfunction}, \texttt{complexmatrixfunction},
 \texttt{adjustphases}, \texttt{xcopy} & \texttt{double}, \texttt{float} \\
 \texttt{xaxpy}, \texttt{xdot}, \texttt{xgemm} & \texttt{double}, \texttt{float}, \texttt{complex<double>}, \texttt{complex<float>} \\
 templates of \texttt{matexp.h}, \texttt{power}, \texttt{commutator}, \texttt{twoside\_transform}, \dots & any type providing the needed operations \\
@@ -176,6 +176,25 @@ storage (\code{dspev}/\code{zhpev}, \code{dspgv}/\code{zhpgv}); eigenvectors go 
 \lafunc{void diagonalize3(NRVec<double> &d, NRVec<double> &d1, NRMat<double> *v, const bool corder=1, int n0=0)}{(also for \code{float}) Real symmetric tridiagonal matrix
 (\code{dsteqr}) with diagonal \code{d} and sub-diagonal \code{d1} (size ${}\ge n-1$). On return \code{d} holds the eigenvalues (ascending), \code{d1} is destroyed,
 \code{*v} (exactly $n\times n$) the eigenvectors. \code{n0>0} uses only the first \code{n0} elements. Used by \code{lanczos} (chapter~\ref{ch:iterative}).}
+\end{lareference}
+
+\subsection{Joint diagonalization of several symmetric matrices}
+\begin{lareference}
+\lafunc{int joint_diagonalize(NRVec<NRSMat<T> > &a, NRMat<T> *u, const T tol, const int maxsweeps=100)}{(\code{double}, \code{float})
+Joint approximate diagonalization of real symmetric matrices $A_k$ of the same dimension $n$ by one orthogonal matrix $U$: the functional
+$f=\sum_k\sum_i (U\Tr A_kU)_{ii}^2$ is maximized, i.e.\ the off-diagonal elements are minimized, by sweeps of Jacobi rotations with
+the closed-form angle of Cardoso and Souloumiac \cite{nonclass:cardoso1996}: for the pair $i,j$ with $h_k=(a^k_{ii}-a^k_{jj},\,2a^k_{ij})$ and
+$G=\sum_kh_kh_k\Tr$ the angle is $\theta=\frac14\mathrm{atan2}(2G_{12},G_{11}-G_{22})$ and $f$ grows by
+$\frac14\bigl(\sqrt{(G_{11}-G_{22})^2+4G_{12}^2}-(G_{11}-G_{22})\bigr)$. In quantum chemistry this is the localization of orbitals
+\cite{nonclass:edmiston1963}: Foster--Boys with the three dipole matrices, Pipek--Mezey with the matrices of the atomic populations.
+On return \code{a} holds $U\Tr A_kU$; if \code{u} is not NULL (it must have $n$ columns, any number of rows) the rotations are applied
+to its columns, $u\leftarrow uU$, so that a unit matrix gives $U$ and a block of vectors is rotated directly. \code{tol} is an absolute
+tolerance: the iterations end when one sweep increases $f$ by no more than \code{tol}; with \code{tol=0} they end when no rotation gains
+more than the rounding errors of $f$ (the off-diagonal elements are then small only as the square root of that). Returns the number of
+sweeps; \code{laerror} if \code{maxsweeps} is reached. Matrices which commute are diagonalized exactly in a few sweeps (quadratic
+convergence); otherwise the convergence is linear and a stationary point of $f$ is reached, $\sum_ka^k_{ij}(a^k_{ii}-a^k_{jj})=0$,
+which need not be the global maximum: random matrices of dimension 40 needed several hundred sweeps for \code{tol} $10^{-6}$.
+The cost of a sweep is $O(Kn^3)$ for $K$ matrices. A single matrix gives the classical Jacobi eigenvalue method.}
 \end{lareference}
 
 \subsection{General (non-symmetric) matrices}

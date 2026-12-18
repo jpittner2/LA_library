@@ -4132,5 +4132,73 @@ if(nchange&1)//still adjust to get determinant=1
         }
 }
 
+//for a pair i,j with h_k = (a^k_ii - a^k_jj, 2 a^k_ij) and G = sum_k h_k h_k^T the rotation by theta changes a_ii - a_jj to
+//h.(cos 2theta, sin 2theta), so that the best angle is given by the principal eigenvector of G: theta = atan2(2 G_12, G_11 - G_22)/4,
+//and f increases by (lambda_max - G_11)/2 = (sqrt((G_11-G_22)^2 + 4 G_12^2) - (G_11 - G_22))/4
+template<typename T>
+int joint_diagonalize(NRVec<NRSMat<T> > &a, NRMat<T> *u, const T tol, const int maxsweeps)
+{
+const int nmat=a.size();
+if(nmat==0) return 0;
+const int n=a[0].nrows();
+for(int k=0; k<nmat; ++k)
+	{
+	if(a[k].nrows()!=n) laerror("matrices of different dimensions in joint_diagonalize");
+	a[k].copyonwrite();
+	}
+if(u)
+	{
+	if(u->ncols()!=n) laerror("wrong number of columns of u in joint_diagonalize");
+	u->copyonwrite();
+	}
+const T eps=std::numeric_limits<T>::epsilon();
+for(int sweep=1; sweep<=maxsweeps; ++sweep)
+	{
+	T gain=0;
+	for(int i=1; i<n; ++i) for(int j=0; j<i; ++j)
+		{
+		T g11=0,g12=0,g22=0;
+		for(int k=0; k<nmat; ++k)
+			{
+			const T d=a[k](i,i)-a[k](j,j), o=2*a[k](i,j);
+			g11+=d*d; g12+=d*o; g22+=o*o;
+			}
+		const T ton=g11-g22, toff=2*g12;
+		const T dg=(std::sqrt(ton*ton+toff*toff)-ton)/4;
+		if(!(dg>eps*(g11+g22))) continue; //nothing to gain beyond the rounding errors
+		const T theta=std::atan2(toff,ton)/4;
+		const T c=std::cos(theta), s=std::sin(theta);
+		for(int k=0; k<nmat; ++k)
+			{
+			NRSMat<T> &m=a[k];
+			for(int l=0; l<n; ++l) if(l!=i && l!=j)
+				{
+				const T mi=m(l,i), mj=m(l,j);
+				m(l,i)=c*mi+s*mj;
+				m(l,j)=c*mj-s*mi;
+				}
+			const T mii=m(i,i), mjj=m(j,j), mij=m(i,j);
+			m(i,i)=c*c*mii+2*c*s*mij+s*s*mjj;
+			m(j,j)=s*s*mii-2*c*s*mij+c*c*mjj;
+			m(i,j)=(c*c-s*s)*mij+c*s*(mjj-mii);
+			}
+		if(u) for(int l=0; l<u->nrows(); ++l)
+			{
+			const T ui=(*u)(l,i), uj=(*u)(l,j);
+			(*u)(l,i)=c*ui+s*uj;
+			(*u)(l,j)=c*uj-s*ui;
+			}
+		gain+=dg;
+		}
+	if(gain<=tol) return sweep;
+	}
+laerror("no convergence in joint_diagonalize");
+return -1;
+}
+
+template int joint_diagonalize<double>(NRVec<NRSMat<double> > &a, NRMat<double> *u, const double tol, const int maxsweeps);
+template int joint_diagonalize<float>(NRVec<NRSMat<float> > &a, NRMat<float> *u, const float tol, const int maxsweeps);
+
+
 }//namespace
 

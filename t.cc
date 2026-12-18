@@ -5679,6 +5679,50 @@ cout <<"diagonal only: difference from the dense solver "<<(trustregion_lowranks
 }
 }
 
+if(0) //joint_diagonalize: commuting matrices (exactly diagonalizable together), general matrices (stationarity), a single matrix against diagonalize
+{
+int n,nmat;
+double tol;
+cin >>n >>nmat >>tol; //e.g. 12 3 0
+NRMat<double> r(n,n);
+r.randomize(1.);
+NRSMat<double> s(r*r.transpose());
+NRVec<double> w(n);
+NRMat<double> q(n,n);
+diagonalize(s,w,&q);
+NRVec<NRSMat<double> > a(nmat),a0(nmat);
+for(int k=0; k<nmat; ++k)
+	{
+	NRVec<double> d(n);
+	d.randomize(1.);
+	NRMat<double> qd=q;
+	qd.diagmultr(d);
+	a[k]=NRSMat<double>(qd*q.transpose());
+	a0[k]=a[k]; a0[k].copyonwrite();
+	}
+auto offdiag=[](const NRVec<NRSMat<double> > &x) {double f=0; for(int k=0; k<x.size(); ++k) for(int i=0; i<x[k].nrows(); ++i) for(int j=0; j<i; ++j) f+=x[k](i,j)*x[k](i,j); return sqrt(f);};
+NRMat<double> u(n,n);
+u=1.;
+int sweeps=joint_diagonalize(a,&u,tol);
+double err=0;
+for(int k=0; k<nmat; ++k) err+=(NRMat<double>(a[k])-u.transpose()*NRMat<double>(a0[k])*u).norm();
+cout <<"commuting matrices: sweeps "<<sweeps<<", norm of the off-diagonal elements "<<offdiag(a)<<", |a - U^T a0 U| = "<<err<<", |U^T U - 1| = "<<(u.transpose()*u-1.).norm()<<endl;
+for(int k=0; k<nmat; ++k) {NRMat<double> x(n,n); x.randomize(1.); a[k]=NRSMat<double>(x+x.transpose());}
+sweeps=joint_diagonalize(a,(NRMat<double> *)NULL,tol,100000);
+double g=0;
+for(int i=1; i<n; ++i) for(int j=0; j<i; ++j) {double x=0; for(int k=0; k<nmat; ++k) x+=a[k](i,j)*(a[k](i,i)-a[k](j,j)); if(abs(x)>g) g=abs(x);}
+cout <<"general matrices: sweeps "<<sweeps<<", largest element of the gradient sum_k a_ij (a_ii - a_jj) = "<<g<<endl;
+NRVec<NRSMat<double> > b(1);
+{NRMat<double> x(n,n); x.randomize(1.); b[0]=NRSMat<double>(x+x.transpose());}
+NRSMat<double> bcopy=b[0]; bcopy.copyonwrite();
+diagonalize(bcopy,w,&q);
+joint_diagonalize(b,(NRMat<double> *)NULL,tol);
+NRVec<double> e(n);
+for(int i=0; i<n; ++i) e[i]=b[0](i,i);
+e.sort();
+cout <<"single matrix: |eigenvalues - those of diagonalize| = "<<(e-w).norm()<<endl;
+}
+
 if(0) //testbed of the general methods
 {
 int seed;
