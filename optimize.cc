@@ -984,6 +984,164 @@ for(int it=0; it<100; ++it)
 return V*pt;
 }
 
+//(B+mu)^{-1} for B = diag(d) + U L U^T with a nonsingular diagonal L of small dimension r, by the Woodbury formula
+//(B+mu)^{-1} = D^{-1} - D^{-1} U M^{-1} U^T D^{-1}, D = diag(d+mu), M = L^{-1} + U^T D^{-1} U
+//(M. A. Woodbury, Inverting modified matrices, Memorandum Report 42, Statistical Research Group, Princeton University 1950;
+//review: W. W. Hager, SIAM Rev. 31, 221 (1989)),
+//and the number of negative eigenvalues of B+mu from the inertia of the bordered matrix ((D,U),(U^T,-L^{-1})) taken through both of its
+//Schur complements (inertia additivity, E. V. Haynsworth, Linear Algebra Appl. 1, 73 (1968)): neg(B+mu) = neg(D) + pos(M) - pos(L)
+template<typename T>
+class lowrank_shifted {
+const NRMat<T> &U;
+NRVec<T> dinv;
+NRMat<T> Q; //eigenvectors of M
+NRVec<T> thetainv; //its inverse eigenvalues
+public:
+int nneg;
+lowrank_shifted(const NRVec<T> &d, const NRMat<T> &U0, const NRVec<T> &L, const T mu);
+NRVec<T> solve(const NRVec<T> &rhs) const;
+};
+
+template<typename T>
+lowrank_shifted<T>::lowrank_shifted(const NRVec<T> &d, const NRMat<T> &U0, const NRVec<T> &L, const T mu) : U(U0), dinv(d.size()), nneg(0)
+{
+const int m=d.size(), r=L.size();
+const T tiny=std::numeric_limits<T>::min()/std::numeric_limits<T>::epsilon(); //a singular D or M gives a huge but finite solution
+for(int i=0; i<m; ++i)
+	{
+	const T x=d[i]+mu;
+	if(x<0) ++nneg;
+	dinv[i]= std::abs(x)>tiny ? 1/x : 1/tiny;
+	}
+if(r==0) return;
+NRMat<T> DU(U);
+DU.diagmultl(dinv);
+NRMat<T> W(r,r);
+W.gemm((T)0,U,'t',DU,'n',(T)1);
+NRSMat<T> M(W);
+for(int k=0; k<r; ++k) {M(k,k)+=1/L[k]; if(L[k]>0) --nneg;}
+NRVec<T> theta(r);
+Q.resize(r,r);
+thetainv.resize(r);
+diagonalize(M,theta,&Q);
+for(int k=0; k<r; ++k)
+	{
+	if(theta[k]>0) ++nneg;
+	thetainv[k]= std::abs(theta[k])>tiny ? 1/theta[k] : 1/tiny;
+	}
+}
+
+template<typename T>
+NRVec<T> lowrank_shifted<T>::solve(const NRVec<T> &rhs) const
+{
+NRVec<T> x(rhs);
+x.copyonwrite();
+const int m=x.size();
+for(int i=0; i<m; ++i) x[i]*=dinv[i];
+if(thetainv.size()==0) return x;
+NRVec<T> c=(x*U)*Q; //Q^T U^T D^{-1} rhs
+for(int k=0; k<c.size(); ++k) c[k]*=thetainv[k];
+const NRVec<T> y=U*(Q*c);
+for(int i=0; i<m; ++i) x[i]-=dinv[i]*y[i];
+return x;
+}
+
+//exact solution of the trust-region subproblem for B = diag(d) + U S U^T without forming B, O(m r^2) operations for each trial mu:
+//p(mu) = -(B+mu)^{-1} g by the Woodbury formula (Woodbury 1950; Hager, SIAM Rev. 31, 221 (1989)); mu is too small if B+mu is not positive definite (known from the inertia) or |p(mu)| > delta,
+//which is solved by Newton's method on 1/|p(mu)| - 1/delta safeguarded by bisection, as in trustregion_eigenstep.
+//Hard case (the interval of mu collapses with |p| < delta): completed along the lowest eigenvector of B, obtained by inverse iteration
+template<typename T>
+NRVec<T> trustregion_lowrankstep(const NRVec<T> &g, const NRVec<T> &d, const NRMat<T> &U, const NRSMat<T> &S, const T delta)
+{
+const int m=g.size();
+if(d.size()!=m || (S.nrows() && U.nrows()!=m) || U.ncols()!=S.nrows()) laerror("inconsistent dimensions in trustregion_lowrankstep");
+if(m==0) return g;
+const T eps=std::numeric_limits<T>::epsilon();
+
+//nonsingular part of S: U S U^T = Uk L Uk^T
+NRMat<T> Uk;
+NRVec<T> L;
+T lowrankbound=0; //of the norm of U S U^T
+if(S.nrows())
+	{
+	const int r0=S.nrows();
+	NRSMat<T> Sc(S);
+	NRVec<T> L0(r0);
+	NRMat<T> V(r0,r0);
+	diagonalize(Sc,L0,&V);
+	const T lmax=std::max(std::abs(L0[0]),std::abs(L0[r0-1]));
+	NRVec<int> keep(r0);
+	int r=0;
+	for(int k=0; k<r0; ++k) if(std::abs(L0[k])>r0*eps*lmax) keep[r++]=k;
+	if(r)
+		{
+		const NRMat<T> UV=U*V;
+		Uk.resize(m,r);
+		L.resize(r);
+		for(int k=0; k<r; ++k)
+			{
+			L[k]=L0[keep[k]];
+			T u2=0;
+			for(int i=0; i<m; ++i) {Uk(i,k)=UV(i,keep[k]); u2+=Uk(i,k)*Uk(i,k);}
+			lowrankbound+=std::abs(L[k])*u2;
+			}
+		}
+	}
+
+const NRVec<T> mg= -g;
+const T gnorm=g.norm();
+NRVec<T> p;
+{
+lowrank_shifted<T> b0(d,Uk,L,(T)0);
+if(b0.nneg==0) //Newton step if inside the trust region
+	{
+	p=b0.solve(mg);
+	const T pn=p.norm();
+	if(pn==pn && pn<=delta) return p;
+	}
+}
+T mulo=0, muhi=gnorm/delta+std::max((T)0,-d.min())+lowrankbound; //B+muhi is positive definite and |p(muhi)| <= delta
+T mu=muhi;
+const T tol=std::pow(eps,(T)0.65);
+bool boundary=false;
+for(int it=0; it<200; ++it)
+	{
+	lowrank_shifted<T> b(d,Uk,L,mu);
+	T munew=(T)-1;
+	if(b.nneg>0) mulo=mu;
+	else
+		{
+		NRVec<T> pt=b.solve(mg);
+		const T pn=pt.norm();
+		if(pn==pn)
+			{
+			if(std::abs(pn-delta)<=tol*delta) {p=pt; boundary=true; break;}
+			const T qq=pt*b.solve(pt); //-d|p|^2/dmu /2
+			if(qq>0) munew=mu+(pn*pn/qq)*(pn-delta)/delta;
+			}
+		if(!(pn==pn) || pn>delta) mulo=mu;
+		else {muhi=mu; p=pt;}
+		}
+	if(muhi-mulo<=4*eps*muhi) break;
+	mu= (munew>mulo && munew<muhi) ? munew : (mulo+muhi)/2;
+	}
+if(p.size()==0) p=lowrank_shifted<T>(d,Uk,L,muhi).solve(mg);
+if(!boundary) //hard case: g has no component along the lowest eigenvector v of B, p is completed along it to the boundary
+	{
+	const T pn=p.norm();
+	if(pn<delta)
+		{
+		lowrank_shifted<T> b(d,Uk,L,muhi+2*eps*std::max(muhi,(T)1));
+		NRVec<T> v(m);
+		for(int i=0; i<m; ++i) v[i]=1+(T)i/m; //generic start of the inverse iteration
+		for(int it=0; it<4; ++it) {v=b.solve(v); v*=1/v.norm();}
+		const T pv=p*v;
+		p.axpy(-pv+std::sqrt(pv*pv+delta*delta-pn*pn),v);
+		}
+	}
+return p;
+}
+
 //approximate solution of the trust-region subproblem by truncated conjugate gradients (Steihaug 1983; Nocedal & Wright alg. 7.2)
 template<typename T>
 static NRVec<T> trustregion_steihaug(const NRVec<T> &g, const NRSMat<T> &B, const T delta, int maxit)
@@ -2084,6 +2242,7 @@ template optresult<T> linesearch_minimize(const char *name, linesearch_direction
 template optresult<T> firstorder_minimize(const char *name, firstorder_step<T> &stepper, const OptProblem<T> *o, NRVec<T> &x, const firstorder_hyperparameters<T> &hp, hyperparameters<T> *achieved, gradient_estimator<T> *est); \
 template optresult<T> trustregion_minimize(const char *name, trustregion_step<T> &stepper, const OptProblem<T> *o, NRVec<T> &x, const trustregion_hyperparameters<T> &hp, hyperparameters<T> *achieved); \
 template NRVec<T> trustregion_eigenstep(const NRVec<T> &g, const NRSMat<T> &B, const T delta); \
+template NRVec<T> trustregion_lowrankstep(const NRVec<T> &g, const NRVec<T> &d, const NRMat<T> &U, const NRSMat<T> &S, const T delta); \
 
 INSTANTIZE(double)
 INSTANTIZE(float)

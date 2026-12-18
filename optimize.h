@@ -540,6 +540,13 @@ optresult<T> trustregion_minimize(const char *name, trustregion_step<T> &stepper
 template<typename T>
 NRVec<T> trustregion_eigenstep(const NRVec<T> &g, const NRSMat<T> &B, const T delta);
 
+//the same exact solution for a Hessian which is diagonal plus low rank, B = diag(d) + U S U^T with U of dimension m x r, r << m, and a symmetric S
+//(possibly indefinite or singular), without forming B: Woodbury formula (M. A. Woodbury, Memorandum Report 42, Statistical Research Group,
+//Princeton University 1950; W. W. Hager, SIAM Rev. 31, 221 (1989)) and inertia of an r x r matrix (E. V. Haynsworth, Linear Algebra Appl. 1, 73 (1968)),
+//O(m r^2) operations for each trial level shift
+template<typename T>
+NRVec<T> trustregion_lowrankstep(const NRVec<T> &g, const NRVec<T> &d, const NRMat<T> &U, const NRSMat<T> &S, const T delta);
+
 //trust-region Newton or quasi-Newton minimization; subproblem solved exactly in the eigenbasis of B (More & Sorensen, SIAM J. Sci. Stat. Comput. 4, 553 (1983)),
 //or approximately by truncated conjugate gradients (Steihaug, SIAM J. Numer. Anal. 20, 626 (1983)), which avoids the O(n^3) diagonalization for large n
 enum TR_subproblem {TR_EIGEN, TR_STEIHAUG};

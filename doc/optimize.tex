@@ -512,6 +512,17 @@ $\mu>-\lambda_{\min}$ from $|p(\mu)|=\Delta$; the hard case ($g$ orthogonal to t
 lowest eigenvector. $B$ may be indefinite or singular. One diagonalization of $B$. It is the step of \code{TrustRegion_Optimizer}
 with \code{TR_EIGEN}, and can be called directly by programs which have their own model Hessian and control of the radius.
 Instantiated for \code{double} and \code{float}.}
+\lafunc{template<typename T> NRVec<T> trustregion_lowrankstep(const NRVec<T> &g, const NRVec<T> &d, const NRMat<T> &U, const NRSMat<T> &S, const T delta)}{The
+same exact solution for a Hessian which is diagonal plus low rank, $B={\rm diag}(d)+USU^T$ with $U$ of dimension $m\times r$, $r\ll m$,
+and a symmetric $S$ (possibly indefinite or singular), without forming $B$. With $USU^T=U_kLU_k^T$ from the nonzero eigenvalues $L$ of
+$S$, $D={\rm diag}(d+\mu)$ and $M=L^{-1}+U_k^TD^{-1}U_k$, the Woodbury formula \cite{optimize:woodbury1950,optimize:hager1989} gives
+$(B+\mu)^{-1}=D^{-1}-D^{-1}U_kM^{-1}U_k^TD^{-1}$, and the inertia additivity of Schur complements \cite{optimize:haynsworth1968}
+applied to the bordered matrix $\left(\begin{smallmatrix}D&U_k\\U_k^T&-L^{-1}\end{smallmatrix}\right)$ gives the number of negative
+eigenvalues of $B+\mu$ as ${\rm neg}(D)+{\rm pos}(M)-{\rm pos}(L)$. A trial $\mu$ is too small if $B+\mu$ is not positive definite or
+$|p(\mu)|>\Delta$; the root is found by Newton's method on $1/|p(\mu)|-1/\Delta$ safeguarded by bisection, as in
+\code{trustregion_eigenstep} \cite{optimize:more1983}. In the hard case the interval of $\mu$ collapses with $|p|<\Delta$, and $p$ is
+completed along the lowest eigenvector of $B$ obtained by inverse iteration. Cost $O(mr^2)$ for each trial $\mu$ (typically 5--10 of
+them) instead of the $O(m^3)$ diagonalization. Instantiated for \code{double} and \code{float}.}
 \lafunc{template<typename T> optresult<T> trustregion_minimize(const char *name, trustregion_step<T> &stepper, const OptProblem<T> *o, NRVec<T> &x, const trustregion_hyperparameters<T> &hp, hyperparameters<T> *achieved)}{Common
 driver. For minimization: radius control by \cite{optimize:nocedal2006} alg.~4.1 (ratio $<0.25$: $\Delta=|p|/4$; ratio $>0.75$
 and step on the boundary: $\Delta=\min(2\Delta,\Delta_{\max})$); if the predicted change is below the rounding errors of $f$,

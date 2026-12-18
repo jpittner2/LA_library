@@ -5638,6 +5638,47 @@ cout <<"hard case: |p| = "<<p.norm()<<" (delta "<<delta<<"), component along the
 }
 }
 
+if(0) //trustregion_lowrankstep (Hessian diag(d) + U S U^T, Woodbury formula) against trustregion_eigenstep on the dense matrix
+{
+int m,r;
+double delta;
+cin >>m >>r >>delta; //e.g. 60 6 1.5
+for(int c=0; c<5; ++c)
+	{
+	NRVec<double> g(m),d(m);
+	g.randomize(1.);
+	d.randomize(1.);
+	NRMat<double> U(m,r);
+	U.randomize(1.);
+	NRSMat<double> S(r);
+	S.randomize(1.);
+	const char *names[]={"positive diagonal, indefinite S","indefinite diagonal, positive semidefinite S","negative semidefinite S","singular S","hard case"};
+	if(c==0) for(int i=0; i<m; ++i) d[i]=1+abs(d[i]);
+	if(c==1 || c==2) {NRMat<double> s(S); S=NRSMat<double>(s*s); if(c==2) S*= -1.;}
+	if(c==3) for(int i=r/2; i<r; ++i) for(int j=0; j<=i; ++j) S(i,j)=0;
+	if(c==4) {for(int i=0; i<m; ++i) d[i]=1+i; d[m/2]= -2; g*=1e-2; g[m/2]=0; for(int k=0; k<r; ++k) U(m/2,k)=0; S*=0.01;} //g orthogonal to the lowest eigenvector e_{m/2}
+	NRMat<double> Bfull=U*NRMat<double>(S)*U.transpose();
+	for(int i=0; i<m; ++i) Bfull(i,i)+=d[i];
+	NRSMat<double> B(Bfull);
+	NRVec<double> p0=trustregion_eigenstep(g,B,delta), p=trustregion_lowrankstep(g,d,U,S,delta);
+	//in the hard case the two solvers may complete the step along the lowest eigenvector with opposite signs: the model values are then equal
+	cout <<names[c]<<": |p| = "<<p.norm()<<" (delta "<<delta<<"), difference from the dense solver "<<(p-p0).norm()
+		<<", model values "<<g*p+0.5*(p*(B*p))<<" "<<g*p0+0.5*(p0*(B*p0))<<endl;
+	}
+//no low-rank part
+{
+NRVec<double> g(m),d(m);
+g.randomize(1.);
+d.randomize(1.);
+NRMat<double> U(m,0);
+NRSMat<double> S(0);
+NRSMat<double> B(m);
+B.clear();
+for(int i=0; i<m; ++i) B(i,i)=d[i];
+cout <<"diagonal only: difference from the dense solver "<<(trustregion_lowrankstep(g,d,U,S,delta)-trustregion_eigenstep(g,B,delta)).norm()<<endl;
+}
+}
+
 if(0) //testbed of the general methods
 {
 int seed;
