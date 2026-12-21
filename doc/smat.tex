@@ -65,11 +65,12 @@ symmetric matrix. The arithmetic of the library follows this convention:
   functions of chapter~\ref{ch:nonclass};
 \item conversions: \code{NRMat<T>(const NRSMat<T>&)} conjugates the upper triangle and
   \code{NRSMat(const NRMat<T>&)} takes the hermitian part $(A+A\Hc)/2$;
-\item \code{fprintf()}, \code{sum()} and \code{NRMat<T>::operator+=/-=} (also \code{+}, \code{-})
+\item \code{operator<<}, \code{fprintf()}, \code{sum()} and \code{NRMat<T>::operator+=/-=} (also \code{+}, \code{-})
   with an \code{NRSMat} operand use the full hermitian matrix; \code{operator>>} and \code{fscanf} read the full square matrix, the elements
-  of the lower triangle (read later) are the ones stored;
-\item \code{operator<<}, \code{permuted()}, \code{submatrix(const NRVec<int>&)}, \code{rsum()} and \code{csum()} are built on
-  \code{operator()} and therefore use the stored element also for $i<j$ (no conjugation);
+  of the lower triangle (read later) are the ones stored, so that the output of \code{operator<<} is read back unchanged;
+\item \code{permuted()}, \code{submatrix(const NRVec<int>&)} and \code{storesubmatrix(const NRVec<int>&, const NRSMat&)} act on the full
+  hermitian matrix: an element whose row and column indices change their order is conjugated; \code{rsum()} and \code{csum()} are
+  the row and column sums of the full hermitian matrix (complex conjugates of each other);
 \item \code{randomize()} produces a hermitian matrix (real diagonal); \code{conjugateme()}/\code{conjugate()}
   conjugate all stored elements, which is the transposition of a hermitian matrix.
 \end{itemize}
@@ -79,11 +80,11 @@ refer to the same stored element $A_{\max(i,j),\min(i,j)}$, and \emph{no} comple
 \code{s(0,1)} returns $A_{10}$, not $A_{01}=A_{10}^*$. Code reading the upper triangle of a complex hermitian matrix must
 conjugate itself, e.g.\ \code{std::conj(s(j,i))} for $i<j$, and must write only the elements with $i\ge j$.}
 
-\textbf{Planned extension.} \code{NRSMat} might in the future be extended by a \code{bool} member \code{hermitian}
-which would toggle the behaviour for complex types between the hermitian and the complex symmetric interpretation
-(element access, conversions, products, \code{operator<<}, \code{permuted()}, \code{submatrix()}, \code{rsum()}, \code{csum()}).
-The conversion \code{Tensor(const NRSMat&)} (chapter~\ref{ch:tensor}), which now marks complex matrices as hermitian (symmetry 2),
-would then have to respect the flag.
+Element access is thus the only exception from the hermitian convention. Complex \emph{symmetric} matrices are not
+supported by \code{NRSMat}; if they are ever needed, the intended way is a class derived from \code{NRSMat} which replaces the
+affected routines (no flag inside \code{NRSMat}). Such a class would need its own versions also of the non-member operations
+(the conversion \code{NRMat<T>(const NRSMat<T>&)}, \code{NRMat<T>::operator+=/-=}, the products, \code{diagonalize()},
+\code{Tensor(const NRSMat&)} of chapter~\ref{ch:tensor}), since an object passed as \code{const NRSMat\&} is treated as hermitian.
 
 \subsection{Reference counting}
 \code{NRSMat} follows the copy-on-demand scheme of section~\ref{sec:concepts:refcount}: the copy
@@ -182,7 +183,7 @@ generated from the in-place ones.
 \subsection{Submatrices and permutations}
 \begin{lareference}
 \lafunc{const NRSMat submatrix(const int from, const int to) const}{Diagonal block with rows/columns \code{from}\ldots\code{to} (inclusive).}
-\lafunc{const NRSMat submatrix(const NRVec<int> &selection) const}{Matrix $B_{ij} = A_{s_i s_j}$ for the index list $s$ = \code{selection}.}
+\lafunc{const NRSMat submatrix(const NRVec<int> &selection) const}{Matrix $B_{ij} = A_{s_i s_j}$ of the full (hermitian) matrix for the index list $s$ = \code{selection}, which need not be ascending.}
 \lafunc{void storesubmatrix(const int from, const NRSMat &rhs)}{Store \code{rhs} as diagonal block starting at \code{from}.}
 \lafunc{void storesubmatrix(const NRVec<int> &selection, const NRSMat &rhs)}{$A_{s_i s_j} = B_{ij}$.}
 \lafunc{const NRSMat permuted(const NRPerm<int> &p, const bool inverse=false) const}{Symmetric permutation of rows and columns by \code{p} (indices from 1, see \ref{ch:permutation}): \code{inverse=false} gives $B_{p_i p_j}=A_{ij}$, \code{inverse=true} gives $B_{ij}=A_{p_i p_j}$.}
@@ -200,7 +201,7 @@ See section~\ref{sec:concepts:io} for the general conventions.
 
 \section{Related free functions}\label{sec:smat:free}
 \begin{lareference}
-\lafunc{std::ostream& operator<<(std::ostream &s, const NRSMat<T> &x)}{Text output: \code{n n}, then the full square matrix row by row.}
+\lafunc{std::ostream& operator<<(std::ostream &s, const NRSMat<T> &x)}{Text output: \code{n n}, then the full square (for complex \code{T} hermitian) matrix row by row.}
 \lafunc{std::istream& operator>>(std::istream &s, NRSMat<T> &x)}{Text input of the same format; the full square is read, the lower triangle element wins (as in \code{fscanf}). Error if the dimensions differ.}
 \lafunc{const NRSMat<T> operator+(const T &a, const NRSMat<T> &rhs); const NRSMat<T> operator*(const T &a, const NRSMat<T> &rhs)}{Scalar from the left: $a\cdot 1 + S$, $aS$.}
 \lafunc{const NRSMat<T> operator-(const T &a, const NRSMat<T> &rhs) = delete}{Deliberately not available (compile error); write \code{-S+a} for $a\cdot1-S$.}

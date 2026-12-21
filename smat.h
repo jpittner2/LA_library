@@ -204,13 +204,14 @@ public:
 		return s;
 		}
 
-	const NRVec<T> rsum() const
+	const NRVec<T> rsum() const //row sums of the full (hermitian for complex) matrix
 		{
 		NRVec<T> r(nn);
 		for(int i=0; i<nn;++i)
 			{
 			r[i]=(T)0;
-			for(int j=0; j<nn; ++j) r[i] += (*this)(i,j);
+			for(int j=0; j<=i; ++j) r[i] += (*this)(i,j);
+			for(int j=i+1; j<nn; ++j) r[i] += LA_traits<T>::conjugate((*this)(i,j));
 			}
 		return r;
 		}
@@ -221,7 +222,8 @@ public:
 		for(int j=0; j<nn;++j)
 			{
 			r[j]=(T)0;
-			for(int i=0; i<nn; ++i) r[j] += (*this)(i,j);
+			for(int i=0; i<j; ++i) r[j] += LA_traits<T>::conjugate((*this)(i,j));
+			for(int i=j; i<nn; ++i) r[j] += (*this)(i,j);
 			}
 		return r;
 		}
@@ -1452,6 +1454,12 @@ template<> NRSMat<std::complex<float> > complexify<float>(const NRSMat<float> &r
  * @param[in] x NRSMat<T> matrix to be printed out
  * @return modified stream
  ******************************************************************************/
+//the element of the upper triangle from the stored one of the lower triangle: conjugated for complex numbers (hermitian), any other type unchanged
+template <typename T>
+inline const T& smat_upper(const T &x) {return x;}
+template <typename C>
+inline std::complex<C> smat_upper(const std::complex<C> &x) {return std::conj(x);}
+
 template <typename T>
 std::ostream& operator<<(std::ostream &s, const NRSMat<T> &x) {
 #ifdef CUDALA
@@ -1461,7 +1469,7 @@ std::ostream& operator<<(std::ostream &s, const NRSMat<T> &x) {
 		n = x.nrows();
 		s << n << ' ' << n << '\n';
 		for(i = 0;i<n;i++){
-			for(j = 0; j<n;j++) s << (typename LA_traits_io<T>::IOtype)x(i,j) << (j == n-1 ? '\n' : ' ');
+			for(j = 0; j<n;j++) s << (typename LA_traits_io<T>::IOtype)(j>i ? smat_upper(x(i,j)) : x(i,j)) << (j == n-1 ? '\n' : ' ');
 		}
 		return s;
 #ifdef CUDALA

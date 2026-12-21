@@ -5830,6 +5830,45 @@ cout << "certified         "<<problem.certified(0)<<" "<<problem.certified(1)<<e
 cout << "converged "<<res.converged<<" residual sum of squares "<<2*res.f<<" certified "<<problem.rss()<<" function evaluations "<<achieved.my_maxfunc<<endl;
 }
 
+if(0) //complex NRSMat: hermitian in all routines except the element access, checked against the full NRMat (and a real one for the conventions)
+{
+int n;
+cin >>n;
+typedef complex<double> C;
+NRSMat<C> s(n);
+s.randomize(1.);
+const NRMat<C> a(s);
+NRSMat<double> sr(n);
+sr.randomize(1.);
+const NRMat<double> ar(sr);
+cout <<"nonhermiticity of the conversion "<<(a-a.transpose(true)).norm()<<endl;
+ostringstream os;
+os.precision(17);
+os<<s;
+istringstream is(os.str()),is2(os.str());
+NRMat<C> a2;
+is>>a2;
+NRSMat<C> s2;
+is2>>s2;
+cout <<"operator<< "<<(a2-a).norm()<<" operator>> "<<(s2-s).norm()<<endl;
+NRPerm<int> p(n);
+p.randomize();
+cout <<"permuted real "<<(NRMat<double>(sr.permuted(p))-ar.permuted_both(p,p)).norm()<<" "<<(NRMat<double>(sr.permuted(p,true))-ar.permuted_both(p,p,true)).norm();
+cout <<" complex "<<(NRMat<C>(s.permuted(p))-a.permuted_both(p,p)).norm()<<" "<<(NRMat<C>(s.permuted(p,true))-a.permuted_both(p,p,true)).norm()<<endl;
+NRVec<int> sel(n/2+1);
+for(int i=0; i<sel.size(); ++i) sel[i]=p[i+1]-1; //not ascending
+NRSMat<C> sub=s.submatrix(sel);
+cout <<"submatrix "<<(NRMat<C>(sub)-a.submatrix(sel,sel)).norm();
+NRSMat<C> t(n);
+t.randomize(1.);
+NRMat<C> b(t);
+sub.randomize(1.);
+t.storesubmatrix(sel,sub);
+b.storesubmatrix(sel,sel,NRMat<C>(sub));
+cout <<" storesubmatrix "<<(NRMat<C>(t)-b).norm()<<endl;
+cout <<"rsum real "<<(sr.rsum()-ar.rsum()).norm()<<" complex "<<(s.rsum()-a.rsum()).norm()<<" csum real "<<(sr.csum()-ar.csum()).norm()<<" complex "<<(s.csum()-a.csum()).norm()<<endl;
+}
+
 if(1) //testbed of the VQE methods, the problem provides capabilities (OptMetric, OptTrigonometric, OptHessian)
 {
 int seed;

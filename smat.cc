@@ -402,7 +402,7 @@ if(inverse)
                 for(int j=1; j<=i; ++j)
                         {
                         int pj = p[j] - 1;
-                        r(i-1,j-1) = (*this)(pi,pj);
+                        r(i-1,j-1) = pi>=pj ? (*this)(pi,pj) : LA_traits<T>::conjugate((*this)(pi,pj)); //hermitian: upper element = conjugated stored one
                         }
                 }
 	}
@@ -414,7 +414,7 @@ else
 		for(int j=1; j<=i; ++j)
 			{
 			int pj = p[j] - 1;
-			r(pi,pj) = (*this)(i-1,j-1);
+			r(pi,pj) = pi>=pj ? (*this)(i-1,j-1) : LA_traits<T>::conjugate((*this)(i-1,j-1)); //hermitian
 			}
 		}
 	}
@@ -1260,7 +1260,7 @@ const NRSMat<T> NRSMat<T>::submatrix(const NRVec<int> &selection) const
 		for(int j=0; j<=i; ++j)
 			{
 			int jj=selection[j];
-			r(i,j) = (*this)(ii,jj);
+			r(i,j) = ii>=jj ? (*this)(ii,jj) : LA_traits<T>::conjugate((*this)(ii,jj)); //hermitian
 			}
                 }
 return r;
@@ -1316,7 +1316,7 @@ void NRSMat<T>::storesubmatrix(const NRVec<int> &selection, const NRSMat &rhs)
                 for(int j=0; j<=i; ++j)
                         {
                         int jj=selection[j];
-                        (*this)(ii,jj) = rhs(i,j);
+                        (*this)(ii,jj) = ii>=jj ? rhs(i,j) : LA_traits<T>::conjugate(rhs(i,j)); //hermitian
                         }
                 }
 }
