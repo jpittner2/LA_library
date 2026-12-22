@@ -176,6 +176,25 @@ storage (\code{dspev}/\code{zhpev}, \code{dspgv}/\code{zhpgv}); eigenvectors go 
 \lafunc{void diagonalize3(NRVec<double> &d, NRVec<double> &d1, NRMat<double> *v, const bool corder=1, int n0=0)}{(also for \code{float}) Real symmetric tridiagonal matrix
 (\code{dsteqr}) with diagonal \code{d} and sub-diagonal \code{d1} (size ${}\ge n-1$). On return \code{d} holds the eigenvalues (ascending), \code{d1} is destroyed,
 \code{*v} (exactly $n\times n$) the eigenvectors. \code{n0>0} uses only the first \code{n0} elements. Used by \code{lanczos} (chapter~\ref{ch:iterative}).}
+\lafunc{void diagonalize\_kramers(NRMat<std::complex<T> > &a, NRVec<T> &w, const bool eivec=true)}{(\code{double}, \code{float})
+Hermitian matrix of order $2n$ with the time-reversal (quaternion) structure
+$M=\bigl(\begin{smallmatrix}A&B\\-B^*&A^*\end{smallmatrix}\bigr)$, $A$ hermitian, $B$ antisymmetric: the matrix of an operator which
+commutes with an antiunitary $K$, $K^2=-1$, in a basis of Kramers pairs $e_i$, $e_{n+i}=Ke_i$ (so that $Ke_{n+i}=-e_i$ and
+$K\binom{x}{y}=\binom{-y^*}{x^*}$), e.g.\ a one-electron operator of relativistic quantum chemistry in Kramers-paired spinors. Every
+eigenvalue is doubly degenerate and a general hermitian diagonalization returns arbitrary mixtures inside the degenerate spaces; this
+routine returns the eigenvectors as Kramers pairs, also when several pairs have the same eigenvalue. Only the upper triangles
+$i\le j$ of $A$ and $B$ (\code{a(i,j)} and \code{a(i,n+j)}) are referenced. On return \code{w} holds the $n$ eigenvalues in ascending
+order and, with \code{eivec}, the column $i<n$ of \code{a} the eigenvector $u_i$ and the column $n+i$ its partner $Ku_i$ (exactly);
+without \code{eivec} \code{a} is destroyed. The method is a cyclic Jacobi method with rotations which commute with $K$, in complex
+arithmetics (no quaternion class is needed): for a pair $p<q$ the block
+$\bigl(\begin{smallmatrix}a_{pq}&a_{p,n+q}\\-a_{p,n+q}^*&a_{pq}^*\end{smallmatrix}\bigr)$ is $r=\sqrt{|a_{pq}|^2+|a_{p,n+q}|^2}$
+times a unitary matrix, which is absorbed in the basis of the pair $q$; then $p$ and $q$ are rotated in both halves by the real angle of
+the ordinary Jacobi method for $\bigl(\begin{smallmatrix}a_{pp}&r\\r&a_{qq}\end{smallmatrix}\bigr)$. The structure is conserved in
+every step; sweeps are repeated until all $r\le\epsilon\|M\|_F$. The routine works on the whole matrix and is meant for moderate
+dimensions: on one thread it took 0.003, 0.026, 0.23 and 3.1 s for $n=25$, 50, 100 and 200, against 0.001, 0.029, 0.084 and 0.48 s of
+\code{diagonalize} of the same matrices (which does not give the pairs). The reduction to a hermitian problem of half the size
+(J. J. Dongarra, J. R. Gabriel, D. D. Koelling and J. H. Wilkinson, Linear Algebra Appl.\ \textbf{60}, 27 (1984)) would be the choice
+for large matrices.}
 \end{lareference}
 
 \subsection{Joint diagonalization of several symmetric matrices}

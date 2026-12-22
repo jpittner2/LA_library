@@ -5973,6 +5973,43 @@ NRPerm<int> p;
 cout <<"real relative determinant error "<<abs(column_factorize(tr,p)/determinant(br)-1.)<<endl;
 }
 
+if(0) //diagonalize_kramers: residual, orthonormality, exact pairing of the eigenvectors, eigenvalues against the plain diagonalization, a degenerate case
+{
+int n;
+cin >>n;
+typedef complex<double> C;
+NRMat<C> m(2*n,2*n);
+for(int i=0;i<n;++i) for(int j=i;j<n;++j) //random hermitian matrix with the structure [[A,B],[-B^*,A^*]]
+	{
+	C x(RANDDOUBLE()-.5,RANDDOUBLE()-.5), y(RANDDOUBLE()-.5,RANDDOUBLE()-.5);
+	if(i==j) {x=C(x.real(),0); y=0;}
+	m(i,j)=x; m(j,i)=conj(x); m(n+i,n+j)=conj(x); m(n+j,n+i)=x;
+	m(i,n+j)=y; m(j,n+i)= -y; m(n+i,j)= -conj(y); m(n+j,i)=conj(y);
+	}
+for(int pass=0; pass<2; ++pass)
+	{
+	NRMat<C> v(m);
+	NRVec<double> w;
+	diagonalize_kramers(v,w);
+	NRMat<C> mv=m*v, o(2*n,2*n);
+	o.gemm(0.,v,'c',v,'n',1.);
+	double res=0,ort=0,pairing=0,eig=0;
+	for(int i=0;i<2*n;++i) for(int l=0;l<2*n;++l) {res=max(res,abs(mv(l,i)-w[i%n]*v(l,i))); ort=max(ort,abs(o(l,i)-(i==l?1.:0.)));}
+	for(int i=0;i<n;++i) for(int l=0;l<n;++l) pairing=max(pairing,max(abs(v(l,n+i)+conj(v(n+l,i))),abs(v(n+l,n+i)-conj(v(l,i)))));
+	NRMat<C> mm(m);
+	NRVec<double> ww(2*n);
+	diagonalize(mm,ww);
+	for(int i=0;i<n;++i) eig=max(eig,max(abs(w[i]-ww[2*i]),abs(w[i]-ww[2*i+1])));
+	cout <<(pass?"degenerate":"random")<<" residual "<<res<<" orthonormality "<<ort<<" pairing "<<pairing<<" eigenvalues "<<eig<<endl;
+	//second pass: the same eigenvectors with every eigenvalue repeated three times
+	NRMat<C> d(2*n,2*n), t(2*n,2*n);
+	d.clear();
+	for(int i=0;i<n;++i) d(i,i)=d(n+i,n+i)=(double)(i/3);
+	t.gemm(0.,v,'n',d,'n',1.);
+	m.gemm(0.,t,'n',v,'c',1.);
+	}
+}
+
 if(0) //complex NRSMat: hermitian in all routines except the element access, checked against the full NRMat (and a real one for the conventions)
 {
 int n;

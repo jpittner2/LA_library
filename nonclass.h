@@ -265,6 +265,18 @@ extern int joint_diagonalize(NRVec<NRSMat<T> > &a, NRMat<T> *u, const T tol, con
 template<typename T>
 extern T column_factorize(NRMat<T> &a, NRPerm<int> &p);
 
+//diagonalization of a hermitian matrix of order 2n with the time-reversal (quaternion) structure a = [[A,B],[-B^*,A^*]], A hermitian,
+//B antisymmetric, i.e. of an operator commuting with the antiunitary K, K^2 = -1, in a basis of Kramers pairs e_i, e_n+i = K e_i
+//(K e_n+i = -e_i; K (x;y) = (-y^*;x^*)); every eigenvalue is doubly degenerate, the eigenvectors are returned as Kramers pairs
+//by Jacobi rotations which commute with K, in complex arithmetics: for a pair p,q the 2x2 block (a_pq, a_p,n+q; -a_p,n+q^*, a_pq^*) is r times
+//a unitary matrix, which is absorbed in the basis of q, then p and q are rotated by the real angle of the ordinary Jacobi method
+//a: only the upper triangles i<=j of A and B (elements a(i,j) and a(i,n+j), i<=j<n) are referenced; on return, if eivec, the column i<n
+//	holds the eigenvector u_i and the column n+i its partner K u_i, otherwise a is destroyed
+//w: the n eigenvalues in ascending order
+//explicitly instantiated for double and float
+template<typename T>
+extern void diagonalize_kramers(NRMat<std::complex<T> > &a, NRVec<T> &w, const bool eivec=true);
+
 //diagonalization of symmetric real tridiagonal matrix
 extern void diagonalize3(NRVec<double> &d, NRVec<double> &d1, NRMat<double> *v, const bool corder=1, int n0=0);
 extern void diagonalize3(NRVec<float> &d, NRVec<float> &d1, NRMat<float> *v, const bool corder=1, int n0=0);

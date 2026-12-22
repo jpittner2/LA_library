@@ -4244,5 +4244,71 @@ template std::complex<double> column_factorize<std::complex<double> >(NRMat<std:
 template std::complex<float> column_factorize<std::complex<float> >(NRMat<std::complex<float> > &a, NRPerm<int> &p);
 
 
+//the pair q (elements aq,bq) multiplied by the 2x2 matrix w, then the pairs p and q rotated by the angle with cosine c and sine s
+template<typename T>
+static inline void kramers_rotate(std::complex<T> &ap, std::complex<T> &bp, std::complex<T> &aq, std::complex<T> &bq, const T c, const T s,
+	const std::complex<T> &w11, const std::complex<T> &w12, const std::complex<T> &w21, const std::complex<T> &w22)
+{
+const std::complex<T> qa=aq*w11+bq*w21, qb=aq*w12+bq*w22;
+aq=c*qa-s*ap; bq=c*qb-s*bp;
+ap=c*ap+s*qa; bp=c*bp+s*qb;
+}
+
+template<typename T>
+void diagonalize_kramers(NRMat<std::complex<T> > &a, NRVec<T> &w, const bool eivec)
+{
+const int n2=a.nrows(), n=n2/2;
+if(n2!=a.ncols() || n2!=2*n) laerror("diagonalize_kramers needs a square matrix of an even order");
+a.copyonwrite();
+//the whole matrix from the upper triangles of A and B
+for(int i=0; i<n; ++i) for(int j=i; j<n; ++j)
+	{
+	const std::complex<T> x= i==j? std::complex<T>(a(i,i).real(),0) : a(i,j), y= i==j? std::complex<T>(0,0) : a(i,n+j);
+	a(i,j)=x; a(j,i)=std::conj(x); a(n+i,n+j)=std::conj(x); a(n+j,n+i)=x;
+	a(i,n+j)=y; a(j,n+i)= -y; a(n+i,j)= -std::conj(y); a(n+j,i)=std::conj(y);
+	}
+NRMat<std::complex<T> > v;
+if(eivec) {v.resize(n2,n2); v=(std::complex<T>)1;}
+const T thr=std::numeric_limits<T>::epsilon()*a.norm();
+for(int sweep=1; ; ++sweep)
+	{
+	if(sweep>50) laerror("no convergence in diagonalize_kramers");
+	bool done=true;
+	for(int p=0; p<n-1; ++p) for(int q=p+1; q<n; ++q)
+		{
+		const std::complex<T> x=a(p,q), y=a(p,n+q);
+		const T r=std::sqrt(std::norm(x)+std::norm(y));
+		if(r<=thr) continue;
+		done=false;
+		const T d=a(p,p).real()-a(q,q).real();
+		const T theta=std::atan2(d<0?-2*r:2*r,std::abs(d))/2; //the smaller of the two angles
+		const T c=std::cos(theta), s=std::sin(theta);
+		const std::complex<T> w11=std::conj(x)/r, w12= -y/r, w21=std::conj(y)/r, w22=x/r;
+		for(int l=0; l<n2; ++l) kramers_rotate(a(l,p),a(l,n+p),a(l,q),a(l,n+q),c,s,w11,w12,w21,w22);
+		for(int l=0; l<n2; ++l) kramers_rotate(a(p,l),a(n+p,l),a(q,l),a(n+q,l),c,s,std::conj(w11),std::conj(w12),std::conj(w21),std::conj(w22));
+		a(p,q)=a(p,n+q)=a(n+p,q)=a(n+p,n+q)=a(q,p)=a(q,n+p)=a(n+q,p)=a(n+q,n+p)=0; //exactly, the rotation leaves rounding errors there
+		if(eivec) for(int l=0; l<n2; ++l) kramers_rotate(v(l,p),v(l,n+p),v(l,q),v(l,n+q),c,s,w11,w12,w21,w22);
+		}
+	if(done) break;
+	}
+w.resize(n);
+for(int i=0; i<n; ++i) w[i]=a(i,i).real();
+for(int i=0; i<n-1; ++i) //ascending order
+	{
+	int k=i;
+	for(int j=i+1; j<n; ++j) if(w[j]<w[k]) k=j;
+	if(k!=i) {std::swap(w[i],w[k]); if(eivec) v.swap_cols(i,k);}
+	}
+if(eivec) for(int i=0; i<n; ++i) for(int l=0; l<n; ++l) //the partners exactly
+	{
+	a(l,i)=v(l,i); a(n+l,i)=v(n+l,i);
+	a(l,n+i)= -std::conj(v(n+l,i)); a(n+l,n+i)=std::conj(v(l,i));
+	}
+}
+
+template void diagonalize_kramers<double>(NRMat<std::complex<double> > &a, NRVec<double> &w, const bool eivec);
+template void diagonalize_kramers<float>(NRMat<std::complex<float> > &a, NRVec<float> &w, const bool eivec);
+
+
 }//namespace
 
