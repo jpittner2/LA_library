@@ -750,6 +750,16 @@ NRMat<T> mat(t.data,range*(range-1)/2,range*(range-1)/2);
 f=fourindex_dense<antisymtwoelectronrealdirac,T,I>(range,NRSMat<T>(mat)); //symmetrize mat 
 }
 
+//rdm2AA and rdm2AB: the same conversions as for their base classes (through the conversions between NRSMat and NRMat, hermitian for complex T)
+template<typename T, typename I>
+Tensor<T> fourindex2tensor(const fourindex_dense<rdm2AA,T,I> &f) {return fourindex2tensor((const fourindex_dense<antisymtwoelectronrealdirac,T,I> &)f);}
+template<typename T, typename I>
+void tensor2fourindex(const Tensor<T> &t, fourindex_dense<rdm2AA,T,I> &f) {tensor2fourindex(t,(fourindex_dense<antisymtwoelectronrealdirac,T,I> &)f);}
+template<typename T, typename I>
+Tensor<T> fourindex2tensor(const fourindex_dense<rdm2AB,T,I> &f) {return fourindex2tensor((const fourindex_dense<antisymtwoelectronrealdiracAB,T,I> &)f);}
+template<typename T, typename I>
+void tensor2fourindex(const Tensor<T> &t, fourindex_dense<rdm2AB,T,I> &f) {tensor2fourindex(t,(fourindex_dense<antisymtwoelectronrealdiracAB,T,I> &)f);}
+
 
 
 template <typename T>

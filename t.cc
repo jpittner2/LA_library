@@ -5830,6 +5830,107 @@ cout << "certified         "<<problem.certified(0)<<" "<<problem.certified(1)<<e
 cout << "converged "<<res.converged<<" residual sum of squares "<<2*res.f<<" certified "<<problem.rss()<<" function evaluations "<<achieved.my_maxfunc<<endl;
 }
 
+if(0) //fourindex_dense rdm2AA and rdm2AB: hermitian in the pair exchange for complex scalars, the real-named base types stay symmetric; sparse iterator with the new symmetry
+{
+int n;
+cin >>n;
+typedef complex<double> C;
+	{
+	fourindex_dense<rdm2AA,C,int> f(n),g(n);
+	f.clear(); g.clear();
+	NRMat<C> x(n*n,n*n);
+	x.randomize(1.);
+	for(int i=1; i<=n; ++i) for(int j=1; j<i; ++j) for(int k=1; k<=n; ++k) for(int l=1; l<k; ++l)
+		{
+		const C e= x((i-1)*n+j-1,(k-1)*n+l-1)+conj(x((k-1)*n+l-1,(i-1)*n+j-1)); //hermitian in the pairs
+		f.set(i,j,k,l,e);
+		if(i>k || (i==k && j>=l)) //each hermitian pair of elements once: through the other triangle and index order, in two halves
+			{
+			g.add(l,k,j,i,conj(e)*0.5);
+			g.add(k,l,i,j,conj(e)*0.5);
+			}
+		}
+	double errh=0,erra=0,errg=0;
+	for(int i=1; i<=n; ++i) for(int j=1; j<=n; ++j) for(int k=1; k<=n; ++k) for(int l=1; l<=n; ++l)
+		{
+		errh=max(errh,abs(f(i,j,k,l)-conj(f(k,l,i,j))));
+		erra=max(erra,abs(f(i,j,k,l)+f(j,i,k,l))+abs(f(i,j,k,l)+f(i,j,l,k)));
+		errg=max(errg,abs(f(i,j,k,l)-g(i,j,k,l)));
+		}
+	const NRMat<C> m(f);
+	Tensor<C> t=fourindex2tensor(f);
+	fourindex_dense<rdm2AA,C,int> ff;
+	tensor2fourindex(t,ff);
+	cout <<"rdm2AA complex: hermiticity "<<errh<<" antisymmetry "<<erra<<" set against add "<<errg<<" matrix of pairs hermitian "<<(m-m.transpose(true)).norm()<<" tensor round trip "<<(f-ff).norm()<<" norm "<<f.norm()<<endl;
+	fourindex_dense<antisymtwoelectronrealdirac,C,int> s(n);
+	s.clear();
+	s.set(2,1,n,1,C(1.,2.));
+	cout <<"antisymtwoelectronrealdirac complex stays symmetric: "<<s(n,1,2,1)<<" rdm2AA: ";
+	f.clear(); f.set(2,1,n,1,C(1.,2.));
+	cout <<f(n,1,2,1)<<" "<<f(2,1,n,1)<<" "<<f(1,2,n,1)<<endl;
+	}
+	{
+	fourindex_dense<rdm2AB,C,int> f(n),g(n);
+	f.clear(); g.clear();
+	NRMat<C> x(n*n,n*n);
+	x.randomize(1.);
+	for(int i=1; i<=n; ++i) for(int j=1; j<=n; ++j) for(int a=1; a<=n; ++a) for(int b=1; b<=n; ++b)
+		{
+		const C e= x((j-1)*n+i-1,(b-1)*n+a-1)+conj(x((b-1)*n+a-1,(j-1)*n+i-1));
+		f.set(i,j,a,b,e);
+		g.add(a,b,i,j,conj(e)*((i==a&&j==b)?1.:0.5)); //every off-diagonal element is visited twice
+		}
+	double errh=0,errg=0;
+	for(int i=1; i<=n; ++i) for(int j=1; j<=n; ++j) for(int a=1; a<=n; ++a) for(int b=1; b<=n; ++b)
+		{
+		errh=max(errh,abs(f(i,j,a,b)-conj(f(a,b,i,j))));
+		errg=max(errg,abs(f(i,j,a,b)-g(i,j,a,b)));
+		}
+	const NRMat<C> m(f);
+	Tensor<C> t=fourindex2tensor(f);
+	fourindex_dense<rdm2AB,C,int> ff;
+	tensor2fourindex(t,ff);
+	cout <<"rdm2AB complex: hermiticity "<<errh<<" set against add "<<errg<<" matrix of pairs hermitian "<<(m-m.transpose(true)).norm()<<" tensor round trip "<<(f-ff).norm()<<" norm "<<f.norm()<<endl;
+	fourindex_dense<antisymtwoelectronrealdiracAB,C,int> s(n);
+	s.clear();
+	s(1,2,n,1)=C(1.,2.);
+	f.clear(); f.set(1,2,n,1,C(1.,2.));
+	cout <<"antisymtwoelectronrealdiracAB complex stays symmetric: "<<s(n,1,1,2)<<" rdm2AB: "<<f(n,1,1,2)<<" "<<f(1,2,n,1)<<endl;
+	}
+	{
+	fourindex_dense<rdm2AA,double,int> f(n);
+	fourindex_dense<antisymtwoelectronrealdirac,double,int> s(n);
+	fourindex_dense<rdm2AB,double,int> fb(n);
+	fourindex_dense<antisymtwoelectronrealdiracAB,double,int> sb(n);
+	f.clear(); s.clear(); fb.clear(); sb.clear();
+	NRMat<double> x(n*n,n*n);
+	x.randomize(1.);
+	for(int i=1; i<=n; ++i) for(int j=1; j<=n; ++j) for(int k=1; k<=n; ++k) for(int l=1; l<=n; ++l)
+		{
+		const double e=x((i-1)*n+j-1,(k-1)*n+l-1);
+		f.add(i,j,k,l,e); s.add(i,j,k,l,e); fb.add(i,j,k,l,e); sb(i,j,k,l)+=e;
+		}
+	double err=0;
+	for(int i=1; i<=n; ++i) for(int j=1; j<=n; ++j) for(int k=1; k<=n; ++k) for(int l=1; l<=n; ++l) err=max(err,abs(f(i,j,k,l)-s(i,j,k,l))+abs(fb(i,j,k,l)-sb(i,j,k,l)));
+	cout <<"real: rdm2AA and rdm2AB against the base types "<<err<<" "<<(f-s).norm()<<" "<<(fb-sb).norm()<<endl;
+	}
+	{
+	fourindex<int,C> a(n);
+	a.setsymmetry(rdm2AA);
+	a.add(2,1,n,1,C(1.,2.));
+	fourindex<int,C>::piterator p;
+	int cnt=0;
+	for(p=a.pbegin(); p.notend(); ++p) {cout <<" "<<p->index.indiv.i<<p->index.indiv.j<<p->index.indiv.k<<p->index.indiv.l<<":"<<p->elem; ++cnt;}
+	cout <<" <- "<<cnt<<" equivalent elements of rdm2AA\n";
+	a.setsymmetry(rdm2AB);
+	for(p=a.pbegin(); p.notend(); ++p) cout <<" "<<p->index.indiv.i<<p->index.indiv.j<<p->index.indiv.k<<p->index.indiv.l<<":"<<p->elem;
+	cout <<" <- rdm2AB\n";
+	a.setsymmetry(antisymtwoelectronrealdiracAB);
+	for(p=a.pbegin(); p.notend(); ++p) cout <<" "<<p->index.indiv.i<<p->index.indiv.j<<p->index.indiv.k<<p->index.indiv.l<<":"<<p->elem;
+	cout <<" <- antisymtwoelectronrealdiracAB\n";
+	}
+}
+
 if(0) //column_factorize: product form a = P E_1...E_n rebuilt and compared, determinant, a matrix which needs pivoting, the product form of the inverse
 {
 int n;

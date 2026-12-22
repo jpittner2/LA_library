@@ -127,21 +127,23 @@ typedef enum {
 	twoelectronrealdirac=2, 
 	T2ijab_aces=3, 
 	trdm2AA=3, 
-	antisymtwoelectronrealdirac=4, rdm2AA=4, 
+	antisymtwoelectronrealdirac=4, 
 	T2IjAb_aces=5, trdm2AB=5, 
 	twoelectronrealmullikanAB=6, 
 	T2ijab_unitary=7, 
 	T2IjAb_unitary=8, 
-	antisymtwoelectronrealdiracAB=9,rdm2AB=9,twoelectroncomplexmullikan_without_conjugation=9,
+	antisymtwoelectronrealdiracAB=9,twoelectroncomplexmullikan_without_conjugation=9,
 	twoelectronrealmullikanreducedsymAA=10, rdm2SS=10,
 	twoelectronrealmullikanreducedsymAB=11,
 	twoelectroncomplexmullikan=12,
 	twoelectroncomplexmullikanAB=13,
+	rdm2AA=14, //as antisymtwoelectronrealdirac, but for complex scalars hermitian in the pair exchange (were aliases of 4 and 9)
+	rdm2AB=15, //as antisymtwoelectronrealdiracAB, but hermitian
 } fourindexsymtype; //only permutation-nonequivalent elements are stored
 
 // these should actually be static private members of the fourindex class, but leads to an ICE on gcc3.2
-static const int fourindex_n_symmetrytypes=14;
-static const int fourindex_permnumbers[fourindex_n_symmetrytypes]={1,8,8,4,8,1,4,8,2,2,4,2,4,2};
+static const int fourindex_n_symmetrytypes=16;
+static const int fourindex_permnumbers[fourindex_n_symmetrytypes]={1,8,8,4,8,1,4,8,2,2,4,2,4,2,8,2};
 static const int max_fourindex_permnumbers=8;
 static const int fourindex_permutations[fourindex_n_symmetrytypes][max_fourindex_permnumbers+1][5]=
 		{
@@ -159,6 +161,8 @@ static const int fourindex_permutations[fourindex_n_symmetrytypes][max_fourindex
 		{{0,1,2,3,1},{1,0,3,2,1}}, //twoelectronrealmullikanreducedsymAB (e.g. unitary downfolded CC eff. integrals, or RDM2 spin-summed)
 		{{0,1,2,3,1},{2,3,0,1,1},{1,0,3,2,2},{3,2,1,0,2}}, //twoelectroncomplexmullikan ... 2 means complex conjugation
 		{{0,1,2,3,1},{1,0,3,2,2}}, //twoelectroncomplexmullikanAB (two different kinds of orbitals in the two pairs, e.g. alpha and beta: no pair exchange)
+		{{0,1,2,3,1},{1,0,2,3,-1},{0,1,3,2,-1},{1,0,3,2,1},{2,3,0,1,2},{3,2,0,1,-2},{2,3,1,0,-2},{3,2,1,0,2}}, //rdm2AA: antisymtwoelectronrealdirac with the conjugation in the pair exchange
+		{{0,1,2,3,1},{2,3,0,1,2}}, //rdm2AB: antisymtwoelectronrealdiracAB with the conjugation in the pair exchange
 		};
 
 
@@ -196,10 +200,12 @@ switch(symmetry)
 		if(index.indiv.i==index.indiv.j && index.indiv.k==index.indiv.l) elem*=.5;
 		break;
 	case antisymtwoelectronrealdirac: //i==j or k==l: element vanishes by antisymmetry
+	case rdm2AA:
 		if(index.indiv.i==index.indiv.k && index.indiv.j==index.indiv.l
 			|| index.indiv.i==index.indiv.l && index.indiv.j==index.indiv.k	) elem*=.5;
 		break;
 	case antisymtwoelectronrealdiracAB:
+	case rdm2AB:
 		if(index.indiv.i==index.indiv.k && index.indiv.j==index.indiv.l) elem*=.5;
 		break;
 	case twoelectronrealmullikanAB:
@@ -1529,6 +1535,59 @@ for(p= const_cast<fourindex_ext<I,T> *>(&rhs)->pbegin(); p.notend(); ++p)
         add_unique(i,k,l,j,-p->elem);
         }
 }
+
+
+//reduced density matrices: the classes of antisymtwoelectronrealdirac and antisymtwoelectronrealdiracAB (same storage, constructors, get, print),
+//but for complex T hermitian in the exchange of the pairs, (k,l,i,j) = conj((i,j,k,l)), like the NRSMat they are stored in:
+//the element is returned by value, conjugated when it is taken from the other triangle, and set() and add() store accordingly;
+//no l-value access (also for rdm2AB, unlike antisymtwoelectronrealdiracAB). For real T nothing differs from the base classes.
+template<class T, class I>
+class fourindex_dense<rdm2AB,T,I> : public fourindex_dense<antisymtwoelectronrealdiracAB,T,I> {
+public:
+	fourindex_dense() {};
+	explicit fourindex_dense(const int n): fourindex_dense<antisymtwoelectronrealdiracAB,T,I>(n) {};
+	explicit fourindex_dense(const int n, const NRSMat<T> &data): fourindex_dense<antisymtwoelectronrealdiracAB,T,I>(n,data) {};
+	//here i,a are alpha j,b beta
+	inline const T operator() (unsigned int i, unsigned int j, unsigned int a, unsigned int b) const
+		{
+		const T &x=fourindex_dense<antisymtwoelectronrealdiracAB,T,I>::operator()(i,j,a,b);
+		return (LA_traits<T>::is_complex() && (j-1)*this->nnbas+i < (b-1)*this->nnbas+a)? LA_traits<T>::conjugate(x) : x;
+		}
+	inline void set(unsigned int i, unsigned int j, unsigned int a, unsigned int b, T elem)
+		{
+		fourindex_dense<antisymtwoelectronrealdiracAB,T,I>::operator()(i,j,a,b) = (LA_traits<T>::is_complex() && (j-1)*this->nnbas+i < (b-1)*this->nnbas+a)? LA_traits<T>::conjugate(elem) : elem;
+		}
+	inline void add(unsigned int i, unsigned int j, unsigned int a, unsigned int b, T elem)
+		{
+		fourindex_dense<antisymtwoelectronrealdiracAB,T,I>::operator()(i,j,a,b) += (LA_traits<T>::is_complex() && (j-1)*this->nnbas+i < (b-1)*this->nnbas+a)? LA_traits<T>::conjugate(elem) : elem;
+		}
+};
+
+template<class T, class I>
+class fourindex_dense<rdm2AA,T,I> : public fourindex_dense<antisymtwoelectronrealdirac,T,I> {
+public:
+	fourindex_dense() {};
+	explicit fourindex_dense(const int n): fourindex_dense<antisymtwoelectronrealdirac,T,I>(n) {};
+	explicit fourindex_dense(const int n, const NRSMat<T> &data): fourindex_dense<antisymtwoelectronrealdirac,T,I>(n,data) {};
+	fourindex_dense(const T &a, const int n): fourindex_dense<antisymtwoelectronrealdirac,T,I>(a,n) {};
+	fourindex_dense(const T *a, const int n): fourindex_dense<antisymtwoelectronrealdirac,T,I>(a,n) {};
+	fourindex_dense(const fourindex<I,T> &rhs): fourindex_dense<antisymtwoelectronrealdirac,T,I>(rhs) {};
+	fourindex_dense(const fourindex_ext<I,T> &rhs): fourindex_dense<antisymtwoelectronrealdirac,T,I>(rhs) {};
+	//the pair (i,j) precedes (k,l) in the stored lower triangle of the matrix of pairs
+	inline const T operator() (unsigned int i, unsigned int j, unsigned int k, unsigned int l) const
+		{
+		const T x=fourindex_dense<antisymtwoelectronrealdirac,T,I>::operator()(i,j,k,l);
+		return (LA_traits<T>::is_complex() && ASMat_index_1(i,j)<ASMat_index_1(k,l))? LA_traits<T>::conjugate(x) : x;
+		}
+	inline void set(unsigned int i, unsigned int j, unsigned int k, unsigned int l, T elem)
+		{
+		fourindex_dense<antisymtwoelectronrealdirac,T,I>::set(i,j,k,l,(LA_traits<T>::is_complex() && ASMat_index_1(i,j)<ASMat_index_1(k,l))? LA_traits<T>::conjugate(elem) : elem);
+		}
+	inline void add(unsigned int i, unsigned int j, unsigned int k, unsigned int l, T elem)
+		{
+		fourindex_dense<antisymtwoelectronrealdirac,T,I>::add(i,j,k,l,(LA_traits<T>::is_complex() && ASMat_index_1(i,j)<ASMat_index_1(k,l))? LA_traits<T>::conjugate(elem) : elem);
+		}
+};
 
 
 }//namespace
