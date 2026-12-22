@@ -4200,5 +4200,49 @@ template int joint_diagonalize<double>(NRVec<NRSMat<double> > &a, NRMat<double> 
 template int joint_diagonalize<float>(NRVec<NRSMat<float> > &a, NRMat<float> *u, const float tol, const int maxsweeps);
 
 
+//after k steps the columns j>k hold (E_1...E_k)^-1 P^-1 a, the columns j<=k the columns of t; the step k takes the column k as t_k
+//(pivot = its largest element in the rows not used yet, exchanged with the row k in the whole matrix incl. the stored columns of t)
+//and applies E_k^-1 to the columns j>k
+template<typename T>
+T column_factorize(NRMat<T> &a, NRPerm<int> &p)
+{
+const int n=a.nrows();
+if(n!=a.ncols()) laerror("column_factorize of a non-square matrix");
+a.copyonwrite();
+p.resize(n);
+p.identity();
+T det=(T)1;
+for(int k=0; k<n; ++k)
+	{
+	int piv=k;
+	typename LA_traits<T>::normtype big=LA_traits<T>::abs2(a(k,k));
+	for(int i=k+1; i<n; ++i) {const typename LA_traits<T>::normtype t=LA_traits<T>::abs2(a(i,k)); if(t>big) {big=t; piv=i;}}
+	if(!(big>=LA_precision<typename LA_traits<T>::normtype>::det_tiny())) laerror("singular matrix in column_factorize");
+	T *ak=a[k];
+	if(piv!=k)
+		{
+		T *ap=a[piv];
+		for(int j=0; j<n; ++j) {const T t=ak[j]; ak[j]=ap[j]; ap[j]=t;}
+		const int t=p[k+1]; p[k+1]=p[piv+1]; p[piv+1]=t;
+		det= -det;
+		}
+	det*=ak[k];
+	for(int j=k+1; j<n; ++j) ak[j]/=ak[k];
+	for(int i=0; i<n; ++i) if(i!=k)
+		{
+		T *ai=a[i];
+		const T f=ai[k];
+		for(int j=k+1; j<n; ++j) ai[j]-=f*ak[j];
+		}
+	}
+return det;
+}
+
+template double column_factorize<double>(NRMat<double> &a, NRPerm<int> &p);
+template float column_factorize<float>(NRMat<float> &a, NRPerm<int> &p);
+template std::complex<double> column_factorize<std::complex<double> >(NRMat<std::complex<double> > &a, NRPerm<int> &p);
+template std::complex<float> column_factorize<std::complex<float> >(NRMat<std::complex<float> > &a, NRPerm<int> &p);
+
+
 }//namespace
 

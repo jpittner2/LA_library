@@ -254,6 +254,17 @@ extern void gdiagonalize(NRMat<std::complex<float> > &a, NRVec<float> &wr, NRVec
 template<typename T>
 extern int joint_diagonalize(NRVec<NRSMat<T> > &a, NRMat<T> *u, const T tol, const int maxsweeps=100);
 
+//product form of a general nonsingular square matrix by Gauss-Jordan elimination with partial pivoting:
+//a = P E_1 E_2 ... E_n, where the elementary matrix E_k is the unit matrix with its column k replaced by the column k of the matrix t
+//(E_k x has the elements t_kk x_k and x_i + t_ik x_k for i != k; its inverse is the matrix of the same kind with the column
+//elements 1/t_kk and -t_ik/t_kk, so that t gives also the product form of the inverse, a^-1 = E_n^-1 ... E_1^-1 P^-1)
+//a: on return overwritten by t
+//p: the row permutation P, a = (E_1 E_2 ... E_n).permuted_rows(p), i.e. the row i of the product is the row p[i] of a (indices of p from 1)
+//returns the determinant of a; laerror for a singular matrix
+//explicitly instantiated for double, float and their complex types
+template<typename T>
+extern T column_factorize(NRMat<T> &a, NRPerm<int> &p);
+
 //diagonalization of symmetric real tridiagonal matrix
 extern void diagonalize3(NRVec<double> &d, NRVec<double> &d1, NRMat<double> *v, const bool corder=1, int n0=0);
 extern void diagonalize3(NRVec<float> &d, NRVec<float> &d1, NRMat<float> *v, const bool corder=1, int n0=0);

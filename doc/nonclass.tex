@@ -63,7 +63,7 @@ Function & Available for \\
 \texttt{trace2} with \texttt{NRSMat} & \texttt{double}, \texttt{float}, \texttt{complex<double>}, \texttt{complex<float>} (hermitian) \\
 \texttt{diagonalize3}, \texttt{joint\_diagonalize}, \texttt{realmatrixfunction}, \texttt{complexmatrixfunction},
 \texttt{adjustphases}, \texttt{xcopy} & \texttt{double}, \texttt{float} \\
-\texttt{xaxpy}, \texttt{xdot}, \texttt{xgemm} & \texttt{double}, \texttt{float}, \texttt{complex<double>}, \texttt{complex<float>} \\
+\texttt{xaxpy}, \texttt{xdot}, \texttt{xgemm}, \texttt{column\_factorize} & \texttt{double}, \texttt{float}, \texttt{complex<double>}, \texttt{complex<float>} \\
 templates of \texttt{matexp.h}, \texttt{power}, \texttt{commutator}, \texttt{twoside\_transform}, \dots & any type providing the needed operations \\
 \bottomrule
 \end{tabular}
@@ -180,6 +180,16 @@ storage (\code{dspev}/\code{zhpev}, \code{dspgv}/\code{zhpgv}); eigenvectors go 
 
 \subsection{Joint diagonalization of several symmetric matrices}
 \begin{lareference}
+\lafunc{T column_factorize(NRMat<T> &a, NRPerm<int> &p)}{(\code{double}, \code{float} and their complex types)
+Product form of a general nonsingular square matrix by Gauss-Jordan elimination with partial pivoting,
+$A=P\,E_1E_2\cdots E_n$, where the elementary matrix $E_k$ is the unit matrix with its column $k$ replaced by the column $t_k$ of a
+matrix $t$: $(E_kx)_k=t_{kk}x_k$, $(E_kx)_i=x_i+t_{ik}x_k$ for $i\ne k$. On return \code{a} is overwritten by $t$ and \code{p} is the row
+permutation, \code{a = (E\_1...E\_n).permuted\_rows(p)}, i.e.\ the row $i$ of the product is the row $p_i$ of $A$. The determinant of $A$
+is returned; a singular matrix is an error. The inverse of $E_k$ is a matrix of the same kind with the column elements $1/t_{kk}$
+and $-t_{ik}/t_{kk}$, so that $t$ gives also the product form of the inverse, $A^{-1}=E_n^{-1}\cdots E_1^{-1}P^{-1}$ (the ``eta file''
+of the simplex method). An application is the transformation of a many-fermion wave function induced by a nonsingular transformation
+of the orbitals as a sequence of single-orbital transformations (P.-\AA. Malmqvist, Int.\ J. Quantum Chem.\ \textbf{30}, 479 (1986)).
+The cost is $n^3$ operations, in place.}
 \lafunc{int joint_diagonalize(NRVec<NRSMat<T> > &a, NRMat<T> *u, const T tol, const int maxsweeps=100)}{(\code{double}, \code{float})
 Joint approximate diagonalization of real symmetric matrices $A_k$ of the same dimension $n$ by one orthogonal matrix $U$: the functional
 $f=\sum_k\sum_i (U\Tr A_kU)_{ii}^2$ is maximized, i.e.\ the off-diagonal elements are minimized, by sweeps of Jacobi rotations with

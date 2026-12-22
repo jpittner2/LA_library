@@ -5830,6 +5830,48 @@ cout << "certified         "<<problem.certified(0)<<" "<<problem.certified(1)<<e
 cout << "converged "<<res.converged<<" residual sum of squares "<<2*res.f<<" certified "<<problem.rss()<<" function evaluations "<<achieved.my_maxfunc<<endl;
 }
 
+if(0) //column_factorize: product form a = P E_1...E_n rebuilt and compared, determinant, a matrix which needs pivoting, the product form of the inverse
+{
+int n;
+cin >>n;
+typedef complex<double> C;
+for(int test=0; test<3; ++test)
+	{
+	NRMat<C> a(n,n);
+	a.randomize(1.);
+	if(test==1 && n>1) a(0,0)=0; //zero leading minor
+	if(test==2) {a.clear(); for(int i=0; i<n; ++i) a(i,n-1-i)=1.;} //permutation matrix
+	NRMat<C> t(a);
+	t.copyonwrite();
+	NRPerm<int> p;
+	C det=column_factorize(t,p);
+	NRMat<C> prod(n,n), inv(n,n);
+	prod.clear(); inv.clear();
+	for(int i=0; i<n; ++i) prod(i,i)=inv(i,i)=1.;
+	for(int k=n-1; k>=0; --k) //prod = E_k prod
+		for(int j=0; j<n; ++j)
+			{
+			const C x=prod(k,j);
+			for(int i=0; i<n; ++i) if(i==k) prod(i,j)=t(k,k)*x; else prod(i,j)+=t(i,k)*x;
+			}
+	for(int k=0; k<n; ++k) //inv = E_k^-1 inv
+		for(int j=0; j<n; ++j)
+			{
+			const C x=inv(k,j)/t(k,k);
+			for(int i=0; i<n; ++i) if(i==k) inv(i,j)=x; else inv(i,j)-=t(i,k)*x;
+			}
+	NRMat<C> b(a);
+	b.copyonwrite();
+	cout <<"test "<<test<<" pivoted "<<!p.is_identity()<<" product form error "<<(prod.permuted_rows(p)-a).norm()<<" inverse error "<<(inv*a.permuted_rows(p,true)-1.).norm()<<" relative determinant error "<<abs(det/determinant(b)-1.)<<endl;
+	}
+NRMat<double> ar(n,n);
+ar.randomize(1.);
+NRMat<double> tr(ar), br(ar);
+tr.copyonwrite(); br.copyonwrite();
+NRPerm<int> p;
+cout <<"real relative determinant error "<<abs(column_factorize(tr,p)/determinant(br)-1.)<<endl;
+}
+
 if(0) //complex NRSMat: hermitian in all routines except the element access, checked against the full NRMat (and a real one for the conventions)
 {
 int n;
