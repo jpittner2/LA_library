@@ -166,7 +166,19 @@ public:
 	inline size_t size() const; //NOTE it is the size of data n*(n+1)/2, not nrows 
 
 	inline bool transp(const int i, const int j) const {return i>j;} //this can be used for compact storage of matrices, which are actually not symmetric, but one triangle of them is redundant
-	const typename LA_traits<T>::normtype norm(const T scalar = (T)0, const bool fullsquare = false) const; //norm of the packed data (off-diagonal elements once); fullsquare: Frobenius norm of the full square matrix
+	const typename LA_traits<T>::normtype norm(const T scalar = (T)0) const; //norm of the packed data, off-diagonal elements counted once
+	//fullsquare: Frobenius norm of the full square matrix, off-diagonal elements counted twice
+	//it is a template only in order not to be instantiated for the types of elements which have no norm
+	template<typename U=T>
+	const typename LA_traits<U>::normtype norm(const T scalar, const bool fullsquare) const
+		{
+		const typename LA_traits<U>::normtype r=norm(scalar);
+		if(!fullsquare) return r;
+		NOT_GPU(*this);
+		typename LA_traits<U>::normtype d=0;
+		for(int i=0; i<nn; ++i) d+=LA_traits<T>::sqrabs(v[(size_t)i*(i+3)/2]-scalar); //diagonal elements
+		return std::sqrt(2*r*r-d);
+		}
 	void axpy(const T alpha, const NRSMat &x); // this+= a*x
 	void rank2update(const T alpha, const NRVec<T> &x, const NRVec<T> &y); // this+= a*x*y^H + conj(a)*y*x^H, for real T this+= a*(x*y^T + y*x^T)
 	
