@@ -159,6 +159,71 @@ cout <<y;
 */
 }
 
+//test of NRMat::orthonormalize for one type: n vectors of length m as rows and as columns, unit and random positive metric;
+//prints the orthonormality error, the largest element below the diagonal of Q^+ S A (zero when the span of the first j
+//vectors is kept for every j), the same with 3 dependent vectors inserted and thr (rank and order of the kept ones),
+//and the orthonormality for nearly dependent vectors against one pass of modified Gram-Schmidt
+template<typename T>
+static void orthotest(const char *name, const int n, const int m)
+{
+typedef typename LA_traits<T>::normtype R;
+const R thr = 1000*std::numeric_limits<R>::epsilon();
+cout <<name<<endl;
+for(int metric=0; metric<2; ++metric) for(int rowcol=0; rowcol<2; ++rowcol)
+	{
+	NRMat<T> a(n,m); a.randomize(1.); //vectors as rows here, transposed below for rowcol==0
+	NRMat<T> b(m,m); b.randomize(1.);
+	NRSMat<T> s(m); {NRMat<T> bb=b.transpose(true)*b; for(int i=0;i<m;++i) for(int j=0;j<=i;++j) s(i,j)=bb(i,j);} //positive definite, hermitian
+	NRMat<T> sfull(s);
+	if(!metric) {sfull.clear(); for(int i=0;i<m;++i) sfull(i,i)=1;}
+	//inner products of the rows of x and y: conj(x) S y^T
+	#define GRAM(x,y) ((x).conjugate()*sfull*(y).transpose())
+	NRMat<T> q = rowcol ? a : a.transpose();
+	int r=q.orthonormalize(rowcol,metric?&s:NULL);
+	if(!rowcol) q=q.transpose();
+	NRMat<T> g=GRAM(q,q); for(int i=0;i<n;++i) g(i,i)-=(T)1;
+	NRMat<T> u=GRAM(q,a); R low=0; for(int i=0;i<n;++i) for(int j=0;j<i;++j) low=max(low,(R)abs(u(i,j))); //u(i,j) = <q_i|a_j> vanishes for i>j
+	cout <<(metric?"metric ":"unit   ")<<(rowcol?"rows":"cols")<<": kept "<<r<<" of "<<n<<" orthonormality "<<g.norm()<<" span "<<low;
+	//dependent vectors: vector 2 = combination of 0 and 1, vector 5 = zero, last = copy of vector 3
+	NRMat<T> d=a; d.copyonwrite();
+	for(int l=0;l<m;++l) {d(2,l)=(T)2*d(0,l)-(T)3*d(1,l); d(5,l)=0; d(n-1,l)=d(3,l);}
+	NRMat<T> qd = rowcol ? d : d.transpose();
+	r=qd.orthonormalize(rowcol,metric?&s:NULL,thr);
+	if(!rowcol) qd=qd.transpose();
+	NRMat<T> gd=GRAM(qd,qd); for(int i=0;i<r;++i) gd(i,i)-=(T)1; //the rows from r on must be zero
+	//the kept ones must be the orthonormalized vectors 0,1,3,4,6,...,n-2 in this order
+	NRMat<T> e(n-3,m); for(int i=0,k=0;i<n-1;++i) if(i!=2&&i!=5) {for(int l=0;l<m;++l) e(k,l)=a(i,l); ++k;}
+	NRMat<T> qe = rowcol ? e : e.transpose();
+	qe.orthonormalize(rowcol,metric?&s:NULL);
+	if(!rowcol) qe=qe.transpose();
+	R dif=0; for(int i=0;i<n-3;++i) for(int l=0;l<m;++l) dif=max(dif,(R)abs(qd(i,l)-qe(i,l)));
+	cout <<" | dependent: kept "<<r<<" (expected "<<n-3<<") orthonormality "<<gd.norm()<<" difference from the independent ones "<<dif<<endl;
+	#undef GRAM
+	}
+//nearly dependent vectors (unit metric, rows): random vectors plus a large common component
+NRMat<T> a(n,m); a.randomize(1.);
+NRVec<T> c(m); c.randomize(1.);
+for(int i=0;i<n;++i) for(int l=0;l<m;++l) a(i,l)=c[l]+(T)(R)1e-3*a(i,l);
+NRMat<T> q=a; q.orthonormalize(true);
+NRMat<T> g=q.conjugate()*q.transpose(); for(int i=0;i<n;++i) g(i,i)-=(T)1;
+NRMat<T> o=a; o.copyonwrite(); //one pass of modified Gram-Schmidt
+for(int j=0;j<n;++j)
+	{
+	for(int i=0;i<j;++i) {T f=0; for(int l=0;l<m;++l) f+=LA_traits<T>::conjugate(o(i,l))*o(j,l); for(int l=0;l<m;++l) o(j,l)-=f*o(i,l);}
+	R nr=0; for(int l=0;l<m;++l) nr+=LA_traits<T>::sqrabs(o(j,l)); for(int l=0;l<m;++l) o(j,l)*=(T)(1/sqrt(nr));
+	}
+NRMat<T> go=o.conjugate()*o.transpose(); for(int i=0;i<n;++i) go(i,i)-=(T)1;
+cout <<"nearly dependent vectors: orthonormality "<<g.norm()<<", one pass of modified Gram-Schmidt "<<go.norm()<<endl;
+//completion of a basis: the columns of [A | 1] with thr give A orthonormalized followed by its orthogonal complement
+NRMat<T> w(m,n+m); w.clear();
+for(int i=0;i<n;++i) for(int l=0;l<m;++l) w(l,i)=a(i,l);
+for(int l=0;l<m;++l) w(l,n+l)=1;
+const int r=w.orthonormalize(false,NULL,thr);
+NRMat<T> ww=w.submatrix(0,m-1,0,m-1);
+NRMat<T> gw=ww.transpose(true)*ww; for(int i=0;i<m;++i) gw(i,i)-=(T)1;
+R dq=0; for(int i=0;i<n;++i) for(int l=0;l<m;++l) dq=max(dq,(R)abs(ww(l,i)-q(i,l)));
+cout <<"completion [A | 1]: kept "<<r<<" (expected "<<m<<") unitarity "<<gw.norm()<<" first vectors against A orthonormalized "<<dq<<endl;
+}
 
 
 int main(int argc, char **argv)
@@ -6030,6 +6095,9 @@ cout <<"float "<<sf.norm(0.f,true)-NRMat<float>(sf).norm()<<" complex float "<<s
 double packed=0;
 for(int i=0;i<n;++i) for(int j=0;j<=i;++j) packed+=sr(i,j)*sr(i,j);
 cout <<"default (packed data) "<<sr.norm()-sqrt(packed)<<" "<<sr.norm(0.,false)-sqrt(packed)<<endl;
+sr*=1e-10;
+for(int i=0;i<n;++i) sr(i,i)+=1.;
+cout <<"nearly unit matrix, scalar 1: "<<sr.norm(1.,true)<<" relative error "<<sr.norm(1.,true)/NRMat<double>(sr).norm(1.)-1.<<endl;
 }
 
 if(0) //complex NRSMat: hermitian in all routines except the element access, checked against the full NRMat (and a real one for the conventions)
@@ -6069,6 +6137,18 @@ t.storesubmatrix(sel,sub);
 b.storesubmatrix(sel,sel,NRMat<C>(sub));
 cout <<" storesubmatrix "<<(NRMat<C>(t)-b).norm()<<endl;
 cout <<"rsum real "<<(sr.rsum()-ar.rsum()).norm()<<" complex "<<(s.rsum()-a.rsum()).norm()<<" csum real "<<(sr.csum()-ar.csum()).norm()<<" complex "<<(s.csum()-a.csum()).norm()<<endl;
+}
+
+if(0) //NRMat::orthonormalize: four types, rows and columns, unit and general metric, removal of dependent vectors by thr, completion of a basis
+{
+int n,m;
+cin >>n>>m; //n vectors of length m, 8<=n<=m
+cout.precision(2);
+cout <<scientific;
+orthotest<double>("double",n,m);
+orthotest<complex<double> >("complex<double>",n,m);
+orthotest<float>("float",n,m);
+orthotest<complex<float> >("complex<float>",n,m);
 }
 
 if(1) //testbed of the VQE methods, the problem provides capabilities (OptMetric, OptTrigonometric, OptHessian)

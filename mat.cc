@@ -4171,40 +4171,68 @@ int nnmin= nn<=mm?nn:mm;
 }
 
 /***************************************************************************//**
- * perform straightforward orthonormalization via modified Gram-Schmidt process
+ * common CPU implementation of orthonormalize: Gram-Schmidt process with two passes
+ * for every vector; the coefficients of a pass are computed from the vector at the
+ * start of the pass, so that the metric is applied once per pass;
+ * columns are processed as the rows of the transposed matrix (contiguous vectors)
+ ******************************************************************************/
+template<typename T>
+static int orthonormalize_cpu(NRMat<T> &a, const bool rowcol, const NRSMat<T> *metric, const typename LA_traits<T>::normtype thr) {
+	if(!rowcol){
+		NRMat<T> b = a.transpose();
+		const int k = orthonormalize_cpu(b, true, metric, thr);
+		a = b.transpose();
+		return k;
+	}
+	const int n = a.nrows(), len = a.ncols();
+	if(metric && metric->nrows() != len) laerror("incompatible metric in NRMat<T>::orthonormalize");
+	a.copyonwrite();
+	int k = 0; //number of the vectors kept
+	for(int j=0; j<n; ++j){
+		NRVec<T> x = a.row(j);
+		NRVec<T> t = metric ? *metric * x : x;
+		const typename LA_traits<T>::normtype norm0 = LA_traits<T>::realpart(x.dot(t));
+		for(int pass=0; pass<2; ++pass){
+			for(int i=0; i<k; ++i) x.axpy(-LA_traits<T>::conjugate(t.dot(a[i])), a[i]);
+			t = metric ? *metric * x : x;
+		}
+		const typename LA_traits<T>::normtype norm = LA_traits<T>::realpart(x.dot(t));
+		if(norm <= thr*thr*norm0){
+			if(thr > 0) continue; //linearly dependent on the vectors kept
+			laerror("zero vector or nonpositive metric in NRMat<T>::orthonormalize(...)");
+		}
+		x *= (T)(1/std::sqrt(norm));
+		for(int l=0; l<len; ++l) a[k][l] = x[l];
+		++k;
+	}
+	for(int j=k; j<n; ++j) for(int l=0; l<len; ++l) a[j][l] = (T)0;
+	return k;
+}
+
+/***************************************************************************//**
+ * perform orthonormalization via the Gram-Schmidt process with two passes
  * @param[in] rowcol flag regarding the interpretation of the current matrix
  *	\li \c true the vectors being orthonormalized are stored as rows 
  *	\li \c false the vectors being orthonormalized are stored as columns
- * @param[in] metric pointer to real symmetric matrix stored in packed form which
- *	is used in computing the inner products in the process, the standard inner product 
- *	is taken into account for <tt>metric == NULL</tt>
- * @return void
+ * @param[in] metric pointer to real symmetric or complex hermitian matrix stored in packed
+ *	form which is used in computing the inner products \f$x^\dagger S y\f$ in the process,
+ *	the standard inner product is taken into account for <tt>metric == NULL</tt>
+ * @param[in] thr for <tt>thr > 0</tt> a vector whose norm after the orthogonalization to the
+ *	preceding ones is at most \c thr times its original norm is removed: the vectors kept are
+ *	moved to the front in their order and the rest of the matrix is set to zero;
+ *	for <tt>thr == 0</tt> a vanishing vector is an error
+ * @return number of the vectors kept (linearly independent ones)
  ******************************************************************************/
 template<>
-void NRMat<double>::orthonormalize(const bool rowcol, const NRSMat<double> *metric) {
-
-	if(metric) SAME_LOC(*this, *metric);
-	copyonwrite();
-	if(metric){
-		if(rowcol){ //vectors are stored in rows
-			if((*metric).nrows() != mm) laerror("incompatible metric in NRMat<double>::orthonormalize(rowcol = true)");
-
+int NRMat<double>::orthonormalize(const bool rowcol, const NRSMat<double> *metric, const double thr) {
 #ifdef CUDALA
-			if(location == cpu){
-#endif
-				for(register int j=0; j<nn; ++j){
-					for(register int i=0; i<j; ++i){
-						NRVec<double> tmp = *metric * (*this).row(i);
-						const double fact = cblas_ddot(mm,(*this)[j],1,tmp,1);
-						cblas_daxpy(mm,-fact,(*this)[i],1,(*this)[j],1);
-					}
-					const NRVec<double> tmp = *metric * (*this).row(j);
-					const double norm = cblas_ddot(mm,(*this)[j],1,tmp,1);
-					if(norm <= 0.) laerror("zero vector or nonpositive metric in NRMat<double>::orthonormalize(...)");
-					cblas_dscal(mm,1./std::sqrt(norm),(*this)[j],1);
-				}
-#ifdef CUDALA
-			}else{
+	if(location != cpu){ //the former algorithm (one pass, no thr), to be ported
+		if(thr > 0) laerror("thr is not implemented on GPU in NRMat<double>::orthonormalize");
+		if(metric) SAME_LOC(*this, *metric);
+		copyonwrite();
+		if(metric){
+			if(rowcol){ //vectors are stored in rows
+				if((*metric).nrows() != mm) laerror("incompatible metric in NRMat<double>::orthonormalize(rowcol = true)");
 				for(register int j=0; j<nn; ++j){
 					for(register int i=0; i<j; ++i){
 						NRVec<double> tmp(mm, location);
@@ -4219,26 +4247,7 @@ void NRMat<double>::orthonormalize(const bool rowcol, const NRSMat<double> *metr
 					cublasDscal(mm, 1./std::sqrt(norm), (*this)[j], 1);
 				}
 
-			}
-#endif			
-		}else{ //vectors are stored in columns
-#ifdef CUDALA
-			if(location = cpu){
-#endif
-				if((*metric).nrows() != nn) laerror("incompatible metric in NRMat<double>::orthonormalize(rowcol = false)");
-				for(register int j=0; j<mm; ++j){
-					for(register int i=0; i<j; ++i){
-						NRVec<double> tmp = *metric * (*this).column(i);
-						double fact = cblas_ddot(nn, &(*this)[0][j], mm, tmp, 1);
-						cblas_daxpy(nn, -fact, &(*this)[0][i], mm, &(*this)[0][j], mm);
-					}
-					NRVec<double> tmp = *metric * (*this).column(j);
-					double norm = cblas_ddot(nn, &(*this)[0][j], mm, tmp, 1);
-					if(norm <= 0.) laerror("zero vector or nonpositive metric in NRMat<double>::orthonormalize(...)");
-			                cblas_dscal(nn, 1./std::sqrt(norm), &(*this)[0][j], mm);
-				}
-#ifdef CUDALA
-			}else{
+			}else{ //vectors are stored in columns
 				if((*metric).nrows() != nn) laerror("incompatible metric in NRMat<double>::orthonormalize(rowcol = false)");
 				for(register int j=0; j<mm; ++j){
 					for(register int i=0; i<j; ++i){
@@ -4254,24 +4263,8 @@ void NRMat<double>::orthonormalize(const bool rowcol, const NRSMat<double> *metr
 			                cublasDscal(nn, 1./std::sqrt(norm), &(*this)[0][j], mm);
 				}
 			}
-#endif
-		}
-	}else{ //unit metric (standard inner product) will be used
-		if(rowcol){
-#ifdef CUDALA
-			if(location == cpu){
-#endif			
-				for(register int j=0; j<nn; ++j){
-					for(register int i=0; i<j; ++i){
-						const double fact = cblas_ddot(mm,(*this)[j],1,(*this)[i],1);
-						cblas_daxpy(mm,-fact,(*this)[i],1,(*this)[j],1);
-					}
-					const double norm = cblas_dnrm2(mm,(*this)[j],1);
-					if(norm <= 0.) laerror("zero vector or nonpositive metric in NRMat<double>::orthonormalize(...)");
-					cblas_dscal(mm,1./norm,(*this)[j],1);
-				}
-#ifdef CUDALA
-			}else{
+		}else{ //unit metric (standard inner product) will be used
+			if(rowcol){
 				for(register int j=0; j<nn; ++j){
 					for(register int i=0; i<j; ++i){
 						const double fact = cublasDdot(mm, (*this)[j], 1, (*this)[i], 1);
@@ -4281,22 +4274,6 @@ void NRMat<double>::orthonormalize(const bool rowcol, const NRSMat<double> *metr
 					if(norm <= 0.) laerror("zero vector or nonpositive metric in NRMat<double>::orthonormalize(...)");
 					cublasDscal(mm, 1./norm, (*this)[j], 1);
 				}
-			}
-#endif
-		}else{ // vectors are stored in columns
-#ifdef CUDALA
-			if(location == cpu){
-#endif
-				for(register int j=0; j<mm; ++j){
-					for(register int i=0; i<j; ++i){
-						const double fact = cblas_ddot(nn, &(*this)[0][j], mm, &(*this)[0][i], mm);
-						cblas_daxpy(nn, -fact, &(*this)[0][i], mm, &(*this)[0][j], mm);
-					}
-					const double norm = cblas_dnrm2(nn, &(*this)[0][j], mm);
-					if(norm <= 0.) laerror("zero vector or nonpositive metric in NRMat<double>::orthonormalize(...)");
-					cblas_dscal(nn, 1./norm, &(*this)[0][j], mm);
-				}
-#ifdef CUDALA
 			}else{
 				for(register int j=0; j<mm; ++j){
 					for(register int i=0; i<j; ++i){
@@ -4308,36 +4285,23 @@ void NRMat<double>::orthonormalize(const bool rowcol, const NRSMat<double> *metr
 					cublasDscal(nn, 1./norm, &(*this)[0][j], mm);
 				}
 			}
-#endif
 		}
-	} //end of the unit-metric branch
+		return rowcol ? nn : mm;
+	}
+#endif
+	return orthonormalize_cpu(*this, rowcol, metric, thr);
 }
 
 template<>
-void NRMat<float>::orthonormalize(const bool rowcol, const NRSMat<float> *metric) {
-
-	if(metric) SAME_LOC(*this, *metric);
-	copyonwrite();
-	if(metric){
-		if(rowcol){ //vectors are stored in rows
-			if((*metric).nrows() != mm) laerror("incompatible metric in NRMat<float>::orthonormalize(rowcol = true)");
-
+int NRMat<float>::orthonormalize(const bool rowcol, const NRSMat<float> *metric, const float thr) {
 #ifdef CUDALA
-			if(location == cpu){
-#endif
-				for(register int j=0; j<nn; ++j){
-					for(register int i=0; i<j; ++i){
-						NRVec<float> tmp = *metric * (*this).row(i);
-						const float fact = cblas_sdot(mm,(*this)[j],1,tmp,1);
-						cblas_saxpy(mm,-fact,(*this)[i],1,(*this)[j],1);
-					}
-					const NRVec<float> tmp = *metric * (*this).row(j);
-					const float norm = cblas_sdot(mm,(*this)[j],1,tmp,1);
-					if(norm <= 0.) laerror("zero vector or nonpositive metric in NRMat<float>::orthonormalize(...)");
-					cblas_sscal(mm,1./std::sqrt(norm),(*this)[j],1);
-				}
-#ifdef CUDALA
-			}else{
+	if(location != cpu){ //the former algorithm (one pass, no thr), to be ported
+		if(thr > 0) laerror("thr is not implemented on GPU in NRMat<float>::orthonormalize");
+		if(metric) SAME_LOC(*this, *metric);
+		copyonwrite();
+		if(metric){
+			if(rowcol){ //vectors are stored in rows
+				if((*metric).nrows() != mm) laerror("incompatible metric in NRMat<float>::orthonormalize(rowcol = true)");
 				for(register int j=0; j<nn; ++j){
 					for(register int i=0; i<j; ++i){
 						NRVec<float> tmp(mm, location);
@@ -4352,26 +4316,7 @@ void NRMat<float>::orthonormalize(const bool rowcol, const NRSMat<float> *metric
 					cublasSscal(mm, 1./std::sqrt(norm), (*this)[j], 1);
 				}
 
-			}
-#endif			
-		}else{ //vectors are stored in columns
-#ifdef CUDALA
-			if(location = cpu){
-#endif
-				if((*metric).nrows() != nn) laerror("incompatible metric in NRMat<float>::orthonormalize(rowcol = false)");
-				for(register int j=0; j<mm; ++j){
-					for(register int i=0; i<j; ++i){
-						NRVec<float> tmp = *metric * (*this).column(i);
-						float fact = cblas_sdot(nn, &(*this)[0][j], mm, tmp, 1);
-						cblas_saxpy(nn, -fact, &(*this)[0][i], mm, &(*this)[0][j], mm);
-					}
-					NRVec<float> tmp = *metric * (*this).column(j);
-					float norm = cblas_sdot(nn, &(*this)[0][j], mm, tmp, 1);
-					if(norm <= 0.) laerror("zero vector or nonpositive metric in NRMat<float>::orthonormalize(...)");
-			                cblas_sscal(nn, 1./std::sqrt(norm), &(*this)[0][j], mm);
-				}
-#ifdef CUDALA
-			}else{
+			}else{ //vectors are stored in columns
 				if((*metric).nrows() != nn) laerror("incompatible metric in NRMat<float>::orthonormalize(rowcol = false)");
 				for(register int j=0; j<mm; ++j){
 					for(register int i=0; i<j; ++i){
@@ -4387,24 +4332,8 @@ void NRMat<float>::orthonormalize(const bool rowcol, const NRSMat<float> *metric
 			                cublasSscal(nn, 1./std::sqrt(norm), &(*this)[0][j], mm);
 				}
 			}
-#endif
-		}
-	}else{ //unit metric (standard inner product) will be used
-		if(rowcol){
-#ifdef CUDALA
-			if(location == cpu){
-#endif			
-				for(register int j=0; j<nn; ++j){
-					for(register int i=0; i<j; ++i){
-						const float fact = cblas_sdot(mm,(*this)[j],1,(*this)[i],1);
-						cblas_saxpy(mm,-fact,(*this)[i],1,(*this)[j],1);
-					}
-					const float norm = cblas_snrm2(mm,(*this)[j],1);
-					if(norm <= 0.) laerror("zero vector or nonpositive metric in NRMat<float>::orthonormalize(...)");
-					cblas_sscal(mm,1./norm,(*this)[j],1);
-				}
-#ifdef CUDALA
-			}else{
+		}else{ //unit metric (standard inner product) will be used
+			if(rowcol){
 				for(register int j=0; j<nn; ++j){
 					for(register int i=0; i<j; ++i){
 						const float fact = cublasSdot(mm, (*this)[j], 1, (*this)[i], 1);
@@ -4414,22 +4343,6 @@ void NRMat<float>::orthonormalize(const bool rowcol, const NRSMat<float> *metric
 					if(norm <= 0.) laerror("zero vector or nonpositive metric in NRMat<float>::orthonormalize(...)");
 					cublasSscal(mm, 1./norm, (*this)[j], 1);
 				}
-			}
-#endif
-		}else{ // vectors are stored in columns
-#ifdef CUDALA
-			if(location == cpu){
-#endif
-				for(register int j=0; j<mm; ++j){
-					for(register int i=0; i<j; ++i){
-						const float fact = cblas_sdot(nn, &(*this)[0][j], mm, &(*this)[0][i], mm);
-						cblas_saxpy(nn, -fact, &(*this)[0][i], mm, &(*this)[0][j], mm);
-					}
-					const float norm = cblas_snrm2(nn, &(*this)[0][j], mm);
-					if(norm <= 0.) laerror("zero vector or nonpositive metric in NRMat<float>::orthonormalize(...)");
-					cblas_sscal(nn, 1./norm, &(*this)[0][j], mm);
-				}
-#ifdef CUDALA
 			}else{
 				for(register int j=0; j<mm; ++j){
 					for(register int i=0; i<j; ++i){
@@ -4441,9 +4354,23 @@ void NRMat<float>::orthonormalize(const bool rowcol, const NRSMat<float> *metric
 					cublasSscal(nn, 1./norm, &(*this)[0][j], mm);
 				}
 			}
-#endif
 		}
-	} //end of the unit-metric branch
+		return rowcol ? nn : mm;
+	}
+#endif
+	return orthonormalize_cpu(*this, rowcol, metric, thr);
+}
+
+template<>
+int NRMat<std::complex<double> >::orthonormalize(const bool rowcol, const NRSMat<std::complex<double> > *metric, const double thr) {
+	NOT_GPU(*this);
+	return orthonormalize_cpu(*this, rowcol, metric, thr);
+}
+
+template<>
+int NRMat<std::complex<float> >::orthonormalize(const bool rowcol, const NRSMat<std::complex<float> > *metric, const float thr) {
+	NOT_GPU(*this);
+	return orthonormalize_cpu(*this, rowcol, metric, thr);
 }
 
 /***************************************************************************//**

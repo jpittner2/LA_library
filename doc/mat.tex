@@ -47,9 +47,9 @@ Members & Available for \\
 \midrule
 \texttt{gemm}, \texttt{norm}, \texttt{axpy(T,const NRMat\&)}, \texttt{dot}, \texttt{transpose}, \texttt{diagmultl}, \texttt{diagmultr},
 \texttt{operator*(const NRSMat\&)}, \texttt{diagonalset}, \texttt{inverse}, \texttt{svdinverse}, \texttt{absadjoint},
-\texttt{randomize}, \texttt{amax}, \texttt{amin}, \texttt{strassen}, \texttt{diagonalof} & \texttt{double}, \texttt{float}, \texttt{complex<double>}, \texttt{complex<float>} \\
+\texttt{randomize}, \texttt{amax}, \texttt{amin}, \texttt{strassen}, \texttt{diagonalof}, \texttt{orthonormalize} & \texttt{double}, \texttt{float}, \texttt{complex<double>}, \texttt{complex<float>} \\
 \texttt{operator*(const NRMat\&)} & the same and \texttt{int} \\
-\texttt{orthonormalize}, \texttt{gemm} with \texttt{SparseMat} & \texttt{double}, \texttt{float} \\
+\texttt{gemm} with \texttt{SparseMat} & \texttt{double}, \texttt{float} \\
 \texttt{nonhermiticity} & \texttt{complex<double>}, \texttt{complex<float>} \\
 everything else & all instantiated types \\
 \bottomrule
@@ -218,7 +218,7 @@ Note that scalar addition and subtraction act on the \emph{diagonal} only, i.e.\
 
 \subsection{Orthonormalization, inverse, random fill}
 \begin{lareference}
-\lafunc{void orthonormalize(const bool rowcol, const NRSMat<T> *metric = NULL)}{\code{double} and \code{float} only. Modified Gram--Schmidt orthonormalization of the rows (\code{rowcol==true}) or columns (\code{false}) of the matrix in place, optionally with respect to the inner product $x\Tr S y$ given by \code{metric}. A zero vector (or non-positive metric) raises \code{laerror}.}
+\lafunc{int orthonormalize(const bool rowcol, const NRSMat<T> *metric = NULL, const normtype thr = 0)}{\code{double}, \code{float} and their complex counterparts. Gram--Schmidt orthonormalization of the rows (\code{rowcol==true}) or columns (\code{false}) of the matrix in place, in the given order, optionally with respect to the inner product $x^\dagger S y$ given by the symmetric (hermitian) \code{metric}; the columns then satisfy $A^\dagger S A=1$, the rows $A A^\dagger=1$ for the unit metric. Every vector is orthogonalized in two passes, so that the result is orthonormal to rounding accuracy also for nearly dependent vectors, and the metric is applied once per pass. With \code{thr==0} a vanishing vector (or a non-positive metric) raises \code{laerror}. With \code{thr>0} a vector whose norm after the orthogonalization to the preceding ones is at most \code{thr} times its original norm is removed as linearly dependent: the vectors kept are moved to the front in their order and the rest of the matrix is set to zero. The number of vectors kept is returned. Orthonormalizing the columns of $[A\,|\,1]$ with \code{thr>0} gives in the first columns $A$ orthonormalized followed by a basis of its orthogonal complement. On the GPU only the former one-pass algorithm for \code{double} and \code{float} with \code{thr==0} is available.}
 \lafunc{NRMat inverse() const}{$A^{-1}$ via \code{calcinverse} (LAPACK linear solve, chapter~\ref{ch:nonclass}).}
 \lafunc{NRMat svdinverse(const typename LA_traits<T>::normtype thr = 0) const}{Pseudo-inverse via SVD, singular values below \code{thr} are dropped.}
 \lafunc{NRMat absadjoint(const typename LA_traits<T>::normtype thr = 0) const}{Adjugate (transposed cofactor) matrix computed via SVD up to the factor $\det U\det V$ (a sign, or a phase in the complex case), cf.\ \code{calcsvdinverse} in chapter~\ref{ch:nonclass}. \code{thr} is not used in this mode.}

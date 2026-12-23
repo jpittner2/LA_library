@@ -305,8 +305,8 @@ public:
 		return r;
 		}
 
-	//! orthonormalize this matrix
-	void orthonormalize(const bool rowcol, const NRSMat<T> *metric = NULL);
+	//! orthonormalize the rows (rowcol) or columns of this matrix; thr>0: linearly dependent vectors are removed, the kept ones moved to the front; returns the number kept
+	int orthonormalize(const bool rowcol, const NRSMat<T> *metric = NULL, const typename LA_traits<T>::normtype thr = 0);
 
 	//! get the i<sup>th</sup> row
 	const NRVec<T> row(const int i, int len = -1, int offset=0) const;
