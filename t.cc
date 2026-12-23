@@ -6010,6 +6010,28 @@ for(int pass=0; pass<2; ++pass)
 	}
 }
 
+if(0) //NRSMat::norm with fullsquare against the norm of the full matrix, with and without the scalar, real and complex; the default unchanged
+{
+int n;
+cin >>n;
+typedef complex<double> C;
+NRSMat<double> sr(n);
+sr.randomize(1.);
+NRSMat<C> sc(n);
+sc.randomize(1.);
+NRSMat<float> sf(n);
+sf.randomize(1.);
+NRSMat<complex<float> > scf(n);
+scf.randomize(1.);
+cout.precision(3);
+cout <<scientific<<"real "<<sr.norm(0.,true)-NRMat<double>(sr).norm()<<" "<<sr.norm(.3,true)-NRMat<double>(sr).norm(.3)<<endl;
+cout <<"complex "<<sc.norm(C(0,0),true)-NRMat<C>(sc).norm()<<" "<<sc.norm(C(.3,0),true)-NRMat<C>(sc).norm(C(.3,0))<<endl;
+cout <<"float "<<sf.norm(0.f,true)-NRMat<float>(sf).norm()<<" complex float "<<scf.norm(complex<float>(0,0),true)-NRMat<complex<float> >(scf).norm()<<endl;
+double packed=0;
+for(int i=0;i<n;++i) for(int j=0;j<=i;++j) packed+=sr(i,j)*sr(i,j);
+cout <<"default (packed data) "<<sr.norm()-sqrt(packed)<<" "<<sr.norm(0.,false)-sqrt(packed)<<endl;
+}
+
 if(0) //complex NRSMat: hermitian in all routines except the element access, checked against the full NRMat (and a real one for the conventions)
 {
 int n;

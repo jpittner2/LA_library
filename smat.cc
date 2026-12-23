@@ -870,12 +870,13 @@ NRSMat<std::complex<float> >::dot(const NRVec<std::complex<float> > &rhs) const 
 }
 
 /***************************************************************************//**
- * compute the Frobenius norm of this real double-precision symmetric  matrix
+ * compute the Euclidean norm of the packed data of this real double-precision symmetric  matrix (off-diagonal elements counted once)
  * @param[in] scalar subtract this scalar value from the diagonal elements before the norm computation
+ * @param[in] fullsquare Frobenius norm of the full square matrix (off-diagonal elements counted twice)
  ******************************************************************************/
 template<>
-const double NRSMat<double>::norm(const double scalar) const {
-	if(!scalar){
+const double NRSMat<double>::norm(const double scalar, const bool fullsquare) const {
+	if(!scalar && !fullsquare){
 		double ret(0.);
 #ifdef CUDALA
 		if(location == cpu){
@@ -898,15 +899,15 @@ const double NRSMat<double>::norm(const double scalar) const {
 		for(register int j=0; j<=i; ++j) {
 			register double tmp = v[k++];
 			if(i == j) tmp -= scalar;
-			sum += tmp*tmp;
+			sum += (fullsquare && i != j ? 2 : 1)*tmp*tmp;
 		}
 	}
 	return std::sqrt(sum);
 }
 
 template<>
-const float NRSMat<float>::norm(const float scalar) const {
-	if(!scalar){
+const float NRSMat<float>::norm(const float scalar, const bool fullsquare) const {
+	if(!scalar && !fullsquare){
 		float ret(0.);
 #ifdef CUDALA
 		if(location == cpu){
@@ -929,19 +930,20 @@ const float NRSMat<float>::norm(const float scalar) const {
 		for(register int j=0; j<=i; ++j) {
 			register float tmp = v[k++];
 			if(i == j) tmp -= scalar;
-			sum += tmp*tmp;
+			sum += (fullsquare && i != j ? 2 : 1)*tmp*tmp;
 		}
 	}
 	return std::sqrt(sum);
 }
 
 /***************************************************************************//**
- * compute the Frobenius norm of this complex double-precision hermitian  matrix
+ * compute the Euclidean norm of the packed data of this complex double-precision hermitian  matrix (off-diagonal elements counted once)
  * @param[in] scalar subtract this scalar value from the diagonal elements before the norm computation
+ * @param[in] fullsquare Frobenius norm of the full square matrix (off-diagonal elements counted twice)
  ******************************************************************************/
 template<>
-const double NRSMat< std::complex<double> >::norm(const std::complex<double> scalar) const {
-	if(!(scalar.real()) && !(scalar.imag())){
+const double NRSMat< std::complex<double> >::norm(const std::complex<double> scalar, const bool fullsquare) const {
+	if(!(scalar.real()) && !(scalar.imag()) && !fullsquare){
 		double ret(0.);
 #ifdef CUDALA
 		if(location == cpu){
@@ -964,15 +966,15 @@ const double NRSMat< std::complex<double> >::norm(const std::complex<double> sca
 		for(register int j=0; j<=i; ++j){
 			tmp = v[k++];
 			if (i == j) tmp -= scalar;
-			sum += tmp.real()*tmp.real() + tmp.imag()*tmp.imag();
+			sum += (fullsquare && i != j ? 2 : 1)*(tmp.real()*tmp.real() + tmp.imag()*tmp.imag());
 		}
 	}
 	return std::sqrt(sum);
 }
 
 template<>
-const float NRSMat< std::complex<float> >::norm(const std::complex<float> scalar) const {
-	if(!(scalar.real()) && !(scalar.imag())){
+const float NRSMat< std::complex<float> >::norm(const std::complex<float> scalar, const bool fullsquare) const {
+	if(!(scalar.real()) && !(scalar.imag()) && !fullsquare){
 		float ret(0.);
 #ifdef CUDALA
 		if(location == cpu){
@@ -995,7 +997,7 @@ const float NRSMat< std::complex<float> >::norm(const std::complex<float> scalar
 		for(register int j=0; j<=i; ++j){
 			tmp = v[k++];
 			if (i == j) tmp -= scalar;
-			sum += tmp.real()*tmp.real() + tmp.imag()*tmp.imag();
+			sum += (fullsquare && i != j ? 2 : 1)*(tmp.real()*tmp.real() + tmp.imag()*tmp.imag());
 		}
 	}
 	return std::sqrt(sum);
