@@ -1688,6 +1688,7 @@ extern "C" void FORNAME(sgesvd)(const char *JOBU,  const char *JOBVT,  const FIN
 		float *VT, const FINT *LDVT, float *WORK, const FINT *LWORK, FINT *INFO );
 
 //normally in v returns vtransposed for default vnotdagger=0
+//s can have between min(m,n) and max(m,n) elements, those beyond min(m,n) are set to zero
 void singular_decomposition(NRMat<double> &a, NRMat<double> *u, NRVec<double> &s,
 		NRMat<double> *v, const bool vnotdagger, int m, int n)
 {
@@ -1696,11 +1697,12 @@ void singular_decomposition(NRMat<double> &a, NRMat<double> *u, NRVec<double> &s
 	if(m<=0) m=(int)m0;
 	if(n<=0) n=(int)n0;
 	if(n>n0 || m>m0) laerror("bad dimension in singular_decomposition");
-	if (u) if (m > u->nrows() || s.size()> u->ncols())
+	const int mn = m<n ? m : n; //number of singular values
+	if (u) if (m > u->nrows() || mn > u->ncols())
 		laerror("inconsistent dimension of U Mat in singular_decomposition()");
-	if (s.size() < m && s.size() < n) 
+	if (s.size() < mn || (s.size() > m && s.size() > n)) //between min(m,n) and max(m,n), the surplus is set to zero
 		laerror("inconsistent dimension of S Vec in singular_decomposition()");
-	if (v) if (s.size() > v->nrows() || n > v->ncols())
+	if (v) if (mn > v->nrows() || n > v->ncols())
 		laerror("inconsistent dimension of V Mat in singular_decomposition()");
 
 	a.copyonwrite();
@@ -1740,6 +1742,7 @@ void singular_decomposition(NRMat<double> &a, NRMat<double> *u, NRVec<double> &s
 	delete[] work;
 	if (v && vnotdagger) v->transposeme(n);
 
+	for(int i=mn; i<s.size(); ++i) s[i] = 0; //singular values of the null space
 	if (r < 0) laerror("illegal argument in gesvd() of singular_decomposition()");
 	if (r > 0) laerror("convergence problem in gesvd() of singular_decomposition()");
 }
@@ -1752,11 +1755,12 @@ void singular_decomposition(NRMat<float> &a, NRMat<float> *u, NRVec<float> &s,
 	if(m<=0) m=(int)m0;
 	if(n<=0) n=(int)n0;
 	if(n>n0 || m>m0) laerror("bad dimension in singular_decomposition");
-	if (u) if (m > u->nrows() || s.size()> u->ncols())
+	const int mn = m<n ? m : n; //number of singular values
+	if (u) if (m > u->nrows() || mn > u->ncols())
 		laerror("inconsistent dimension of U Mat in singular_decomposition()");
-	if (s.size() < m && s.size() < n) 
+	if (s.size() < mn || (s.size() > m && s.size() > n)) //between min(m,n) and max(m,n), the surplus is set to zero
 		laerror("inconsistent dimension of S Vec in singular_decomposition()");
-	if (v) if (s.size() > v->nrows() || n > v->ncols())
+	if (v) if (mn > v->nrows() || n > v->ncols())
 		laerror("inconsistent dimension of V Mat in singular_decomposition()");
 
 	a.copyonwrite();
@@ -1796,6 +1800,7 @@ void singular_decomposition(NRMat<float> &a, NRMat<float> *u, NRVec<float> &s,
 	delete[] work;
 	if (v && vnotdagger) v->transposeme(n);
 
+	for(int i=mn; i<s.size(); ++i) s[i] = 0; //singular values of the null space
 	if (r < 0) laerror("illegal argument in gesvd() of singular_decomposition()");
 	if (r > 0) laerror("convergence problem in gesvd() of singular_decomposition()");
 }
@@ -1820,11 +1825,12 @@ void singular_decomposition(NRMat<std::complex<double> > &a, NRMat<std::complex<
 	if(m<=0) m=(int)m0;
 	if(n<=0) n=(int)n0;
 	if(n>n0 || m>m0) laerror("bad dimension in singular_decomposition");
-	if (u) if (m > u->nrows() || s.size()> u->ncols())
+	const int mn = m<n ? m : n; //number of singular values
+	if (u) if (m > u->nrows() || mn > u->ncols())
 		laerror("inconsistent dimension of U Mat in singular_decomposition()");
-	if (s.size() < m && s.size() < n) 
+	if (s.size() < mn || (s.size() > m && s.size() > n)) //between min(m,n) and max(m,n), the surplus is set to zero
 		laerror("inconsistent dimension of S Vec in singular_decomposition()");
-	if (v) if (s.size() > v->nrows() || n > v->ncols())
+	if (v) if (mn > v->nrows() || n > v->ncols())
 		laerror("inconsistent dimension of V Mat in singular_decomposition()");
 
 	int nmin =  n<m?n:m;
@@ -1867,6 +1873,7 @@ void singular_decomposition(NRMat<std::complex<double> > &a, NRMat<std::complex<
 	delete[] rwork;
 	if (v && vnotdagger) {v->transposeme(n); v->conjugateme();}
 
+	for(int i=mn; i<s.size(); ++i) s[i] = 0; //singular values of the null space
 	if (r < 0) laerror("illegal argument in gesvd() of singular_decomposition()");
 	if (r > 0) laerror("convergence problem in gesvd() of singular_decomposition()");
 }
@@ -1879,11 +1886,12 @@ void singular_decomposition(NRMat<std::complex<float> > &a, NRMat<std::complex<f
 	if(m<=0) m=(int)m0;
 	if(n<=0) n=(int)n0;
 	if(n>n0 || m>m0) laerror("bad dimension in singular_decomposition");
-	if (u) if (m > u->nrows() || s.size()> u->ncols())
+	const int mn = m<n ? m : n; //number of singular values
+	if (u) if (m > u->nrows() || mn > u->ncols())
 		laerror("inconsistent dimension of U Mat in singular_decomposition()");
-	if (s.size() < m && s.size() < n) 
+	if (s.size() < mn || (s.size() > m && s.size() > n)) //between min(m,n) and max(m,n), the surplus is set to zero
 		laerror("inconsistent dimension of S Vec in singular_decomposition()");
-	if (v) if (s.size() > v->nrows() || n > v->ncols())
+	if (v) if (mn > v->nrows() || n > v->ncols())
 		laerror("inconsistent dimension of V Mat in singular_decomposition()");
 
 	int nmin =  n<m?n:m;
@@ -1926,6 +1934,7 @@ void singular_decomposition(NRMat<std::complex<float> > &a, NRMat<std::complex<f
 	delete[] rwork;
 	if (v && vnotdagger) {v->transposeme(n); v->conjugateme();}
 
+	for(int i=mn; i<s.size(); ++i) s[i] = 0; //singular values of the null space
 	if (r < 0) laerror("illegal argument in gesvd() of singular_decomposition()");
 	if (r > 0) laerror("convergence problem in gesvd() of singular_decomposition()");
 }

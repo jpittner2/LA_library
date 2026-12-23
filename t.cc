@@ -226,6 +226,43 @@ cout <<"completion [A | 1]: kept "<<r<<" (expected "<<m<<") unitarity "<<gw.norm
 }
 
 
+//test of singular_decomposition with the vector of singular values longer than min(m,n): reconstruction error
+//of A = U diag(s) V^+ from the full square U and V with s padded, the surplus elements (exactly zero), and the same
+//singular values as with s of length min(m,n)
+template<typename T>
+static void svdpadtest(const char *name, const int m, const int n)
+{
+typedef typename LA_traits<T>::normtype R;
+const int mn=min(m,n), mx=max(m,n);
+NRMat<T> a(m,n); a.randomize(1.);
+NRVec<R> s0(mn);
+{NRMat<T> w=a; w.copyonwrite(); NRMat<T> u(m,m),v(n,n); singular_decomposition(w,&u,s0,&v,false);}
+cout <<name<<" "<<m<<"x"<<n<<":";
+for(int len=mn; len<=mx; ++len)
+	{
+	NRMat<T> w=a; w.copyonwrite();
+	NRMat<T> u(m,m),v(n,n);
+	NRVec<R> s(len); s=(R)7; //must be overwritten
+	singular_decomposition(w,&u,s,&v,false); //v receives V^+
+	R surplus=0, dif=0;
+	for(int i=mn; i<len; ++i) surplus=max(surplus,(R)abs(s[i]));
+	for(int i=0; i<mn; ++i) dif=max(dif,(R)abs(s[i]-s0[i]));
+	NRMat<T> r(m,n); //U Sigma V^+ with the rectangular Sigma, elements beyond len are zero anyway
+	for(int i=0; i<m; ++i) for(int j=0; j<n; ++j) {T x=0; for(int k=0; k<min(len,mn); ++k) x+=u(i,k)*(T)s[k]*v(k,j); r(i,j)=x-a(i,j);}
+	cout <<" len "<<len<<" surplus "<<surplus<<" values "<<dif<<" reconstruction "<<r.norm();
+	}
+int refused=0;
+for(int len=mn-1; len<=mx+1; len+=mx-mn+2) //too short and too long
+	{
+	NRMat<T> w=a; w.copyonwrite();
+	NRMat<T> u(m,m),v(n,n);
+	NRVec<R> s(len>0?len:1);
+	if(len<=0) {++refused; continue;}
+	try {singular_decomposition(w,&u,s,&v,false);} catch(...) {++refused;}
+	}
+cout <<" | wrong lengths refused: "<<refused<<" of 2"<<endl;
+}
+
 int main(int argc, char **argv)
 {
 sigtraceback(SIGSEGV,1);
@@ -6149,6 +6186,20 @@ orthotest<double>("double",n,m);
 orthotest<complex<double> >("complex<double>",n,m);
 orthotest<float>("float",n,m);
 orthotest<complex<float> >("complex<float>",n,m);
+}
+
+if(0) //singular_decomposition with s between min(m,n) and max(m,n) elements: zero padding; four types
+{
+cout.precision(2);
+cout <<scientific;
+const int dims[3][2]={{5,3},{3,6},{4,4}};
+for(int d=0; d<3; ++d)
+	{
+	svdpadtest<double>("double",dims[d][0],dims[d][1]);
+	svdpadtest<complex<double> >("complex<double>",dims[d][0],dims[d][1]);
+	svdpadtest<float>("float",dims[d][0],dims[d][1]);
+	svdpadtest<complex<float> >("complex<float>",dims[d][0],dims[d][1]);
+	}
 }
 
 if(1) //testbed of the VQE methods, the problem provides capabilities (OptMetric, OptTrigonometric, OptHessian)

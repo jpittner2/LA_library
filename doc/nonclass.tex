@@ -191,8 +191,8 @@ $\bigl(\begin{smallmatrix}a_{pq}&a_{p,n+q}\\-a_{p,n+q}^*&a_{pq}^*\end{smallmatri
 times a unitary matrix, which is absorbed in the basis of the pair $q$; then $p$ and $q$ are rotated in both halves by the real angle of
 the ordinary Jacobi method for $\bigl(\begin{smallmatrix}a_{pp}&r\\r&a_{qq}\end{smallmatrix}\bigr)$. The structure is conserved in
 every step; sweeps are repeated until all $r\le\epsilon\|M\|_F$. The routine works on the whole matrix and is meant for moderate
-dimensions: on one thread it took 0.003, 0.026, 0.23 and 3.1 s for $n=25$, 50, 100 and 200, against 0.001, 0.029, 0.084 and 0.48 s of
-\code{diagonalize} of the same matrices (which does not give the pairs). The reduction to a hermitian problem of half the size
+dimensions: on one thread it took 0.003, 0.026, 0.23, 3.1 and 93 s for $n=25$, 50, 100, 200 and 500, against 0.001, 0.029, 0.084, 0.48 and
+4.9 s of \code{diagonalize} of the same matrices (which does not give the pairs). The reduction to a hermitian problem of half the size
 (J. J. Dongarra, J. R. Gabriel, D. D. Koelling and J. H. Wilkinson, Linear Algebra Appl.\ \textbf{60}, 27 (1984)) would be the choice
 for large matrices.}
 \end{lareference}
@@ -252,7 +252,8 @@ matrix with real and imaginary parts of the eigenvalues in separate vectors; use
 \begin{lareference}
 \lafunc{void singular_decomposition(NRMat<T> &a, NRMat<T> *u, NRVec<typename LA_traits<T>::normtype> &s, NRMat<T> *v, const bool vnotdagger=0, int m=0, int n=0)}{SVD
 $A=U\,\mathrm{diag}(s)\,V\Hc$ of the $m\times n$ matrix \code{a} (\code{dgesvd}/\code{zgesvd}; \code{m}, \code{n} select a leading block, default whole matrix).
-\code{s} (size ${}\ge\min(m,n)$) receives the singular values in descending order. \code{u}: \code{NULL} (not computed), $m\times m$ (all columns) or
+\code{s} (size between $\min(m,n)$ and $\max(m,n)$) receives the $\min(m,n)$ singular values in descending order; further elements, if any, are set to zero
+(the singular values of the null space vectors in the remaining columns of a full $U$ or $V$). \code{u}: \code{NULL} (not computed), $m\times m$ (all columns) or
 $m\times\min(m,n)$ (economy size, chosen by \code{u} being non-square). \code{v}: \code{NULL}, $n\times n$ or $\min(m,n)\times n$, receives $V\Hc$
 (right singular vectors as conjugated rows), or $V$ if \code{vnotdagger} (square \code{v} only). \code{a} is destroyed.}
 \end{lareference}
